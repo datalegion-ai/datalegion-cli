@@ -22,7 +22,6 @@ from datalegion_cli.output import emit_credits, emit_error, emit_json, emit_sear
 
 app = typer.Typer(name="company", help="Company Enrichment, Search and Discover.")
 
-# ── Shared options ───────────────────────────────────────────────────
 
 TitleOpt = Annotated[bool, typer.Option("--titlecase", help="Title-case text fields.")]
 LimitOpt = Annotated[int, typer.Option("--limit", "-l", help="Max results.")]
@@ -210,33 +209,3 @@ async def discover(
         raise typer.Exit(1) from e
     finally:
         await client.close()
-
-
-# TODO: Uncomment when bulk enrichment is ready
-# @app.command()
-# @async_command
-# async def bulk(
-#     file: Annotated[str, typer.Argument(help="Path to JSON file with items array, or '-' for stdin.")],
-#     titlecase: TitleOpt = False,
-# ) -> None:
-#     """Bulk enrich up to 100 companies from a JSON file."""
-#     if file == "-":
-#         data = json.load(sys.stdin)
-#     else:
-#         with open(file) as f:
-#             data = json.load(f)
-#
-#     items = data if isinstance(data, list) else data.get("items", data)
-#
-#     client = LegionClient()
-#     try:
-#         result = await client.company_bulk(
-#             items=items, titlecase=titlecase,
-#         )
-#         emit_json(result)
-#         emit_credits(client.last_credits_used, client.last_credits_remaining)
-#     except APIError as e:
-#         emit_error(e.message, code=e.error, details=e.details, as_json=True)
-#         raise typer.Exit(1) from e
-#     finally:
-#         await client.close()

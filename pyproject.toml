@@ -90,13 +90,14 @@ select = [
     "SIM",   # flake8-simplify
     "TCH",   # flake8-type-checking
     "RUF",   # ruff-specific rules
+    "ERA",   # commented-out code
 ]
 ignore = [
     "E501",  # line length (handled by formatter)
 ]
 
 [tool.ruff.lint.per-file-ignores]
-# A byte-identical copy of datalegion-shared's module, held to shared's lint, not edited here
+# A byte-identical copy of the shared conventions module, held to its source's lint, not edited here
 "tests/_conventions.py" = ["SIM", "TC"]
 
 [tool.ruff.lint.isort]

@@ -26,11 +26,7 @@ _DEFAULTS: dict[str, object] = {
     "sandbox": False,  # sample records, no credits (see client.SANDBOX_PATHS)
 }
 
-# Fields that are stored encrypted on disk
 _ENCRYPTED_FIELDS = {"api_key"}
-
-
-# ── Encryption helpers ───────────────────────────────────────────────
 
 
 def _derive_key() -> bytes:
@@ -67,9 +63,6 @@ def _decrypt(token: str) -> str:
         return ""
 
 
-# ── Config I/O ───────────────────────────────────────────────────────
-
-
 def _ensure_dir() -> None:
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -80,12 +73,11 @@ def load_config() -> dict[str, object]:
     if CONFIG_FILE.exists():
         with CONFIG_FILE.open("rb") as f:
             raw = tomllib.load(f)
-        # Decrypt encrypted fields
         for field in _ENCRYPTED_FIELDS:
             if raw.get(field):
                 raw[field] = _decrypt(str(raw[field]))
         cfg.update(raw)
-    # Environment overrides (plaintext — user's responsibility)
+    # Environment overrides, not encrypted
     if env_key := os.environ.get("LEGION_API_KEY"):
         cfg["api_key"] = env_key
     if env_url := os.environ.get("LEGION_API_URL"):
@@ -104,11 +96,7 @@ def save_config(cfg: dict[str, object]) -> None:
             to_write[field] = _encrypt(str(to_write[field]))
     with CONFIG_FILE.open("wb") as f:
         tomli_w.dump(to_write, f)
-    # Restrict file permissions (owner read/write only)
     CONFIG_FILE.chmod(0o600)
-
-
-# ── Public accessors ─────────────────────────────────────────────────
 
 
 def get_api_key() -> str:
@@ -124,6 +112,7 @@ def get_api_key() -> str:
 
 
 def get_base_url() -> str:
+    """The configured API base URL, or the default."""
     return str(load_config().get("api_base_url", _DEFAULTS["api_base_url"]))
 
 

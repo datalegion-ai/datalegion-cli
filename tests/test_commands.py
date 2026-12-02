@@ -14,9 +14,6 @@ from tests.conftest import make_response
 runner = CliRunner()
 
 
-# ── Helper ───────────────────────────────────────────────────────────
-
-
 def _mock_client_request(response_json, status_code=200, headers=None):
     """Patch LegionClient to return a canned response without HTTP."""
     hdrs = headers or {"Credits-Used": "1", "Credits-Remaining": "99"}
@@ -48,9 +45,6 @@ def _mock_config(monkeypatch):
     monkeypatch.setenv("LEGION_API_URL", "https://test.api.local")
 
 
-# ── Top-level commands ───────────────────────────────────────────────
-
-
 class TestVersionCommand:
     def test_version_output(self):
         result = runner.invoke(app, ["version"])
@@ -68,13 +62,11 @@ class TestConfigCommand:
 
     def test_config_set_and_get(self, tmp_config_dir, monkeypatch):
         monkeypatch.delenv("LEGION_API_KEY", raising=False)
-        # Set
         result = runner.invoke(app, ["config", "set", "api_key", "legion_testval123"])
         assert result.exit_code == 0
         data = json.loads(result.stdout)
         assert data["ok"] is True
 
-        # Get
         result = runner.invoke(app, ["config", "get", "api_key"])
         assert result.exit_code == 0
         data = json.loads(result.stdout)
@@ -101,9 +93,6 @@ class TestConfigCommand:
     def test_config_unknown_action(self, tmp_config_dir):
         result = runner.invoke(app, ["config", "delete"])
         assert result.exit_code != 0
-
-
-# ── Person commands ──────────────────────────────────────────────────
 
 
 class TestPersonEnrich:
@@ -307,29 +296,6 @@ class TestPersonDiscover:
         assert data["total"] == 1
 
 
-# TODO: Uncomment when bulk enrichment is ready
-# class TestPersonBulk:
-#     def test_bulk_from_stdin(self, monkeypatch):
-#         _mock_config(monkeypatch)
-#         response = {"results": [{"matches": [{"full_name": "A"}], "total": 1}]}
-#         payload = json.dumps([{"email": "a@b.com"}])
-#         with _mock_client_request(response):
-#             result = runner.invoke(app, ["person", "bulk", "-"], input=payload)
-#         assert result.exit_code == 0
-#
-#     def test_bulk_from_file(self, monkeypatch, tmp_path):
-#         _mock_config(monkeypatch)
-#         response = {"results": []}
-#         f = tmp_path / "items.json"
-#         f.write_text(json.dumps({"items": [{"email": "x@y.com"}]}))
-#         with _mock_client_request(response):
-#             result = runner.invoke(app, ["person", "bulk", str(f)])
-#         assert result.exit_code == 0
-
-
-# ── Company commands ─────────────────────────────────────────────────
-
-
 class TestCompanyEnrich:
     def test_enrich_by_domain(self, monkeypatch):
         _mock_config(monkeypatch)
@@ -380,19 +346,6 @@ class TestCompanyDiscover:
         with _mock_client_request(response):
             result = runner.invoke(app, ["company", "discover", "AI startups in SF"])
         assert result.exit_code == 0
-
-
-# TODO: Uncomment when bulk enrichment is ready
-# class TestCompanyBulk:
-#     def test_bulk_from_stdin(self, monkeypatch):
-#         _mock_config(monkeypatch)
-#         response = {"results": []}
-#         with _mock_client_request(response):
-#             result = runner.invoke(app, ["company", "bulk", "-"], input=json.dumps([{"domain": "x.com"}]))
-#         assert result.exit_code == 0
-
-
-# ── Utility commands ─────────────────────────────────────────────────
 
 
 class TestUtilityClean:
@@ -519,9 +472,6 @@ class TestUtilityValidate:
         assert result.exit_code == 0
 
 
-# ── Credits commands ─────────────────────────────────────────────────
-
-
 class TestCreditsBalance:
     def test_balance(self, monkeypatch):
         _mock_config(monkeypatch)
@@ -559,9 +509,7 @@ class TestCreditsUsage:
         assert result.exit_code == 0
 
 
-# ── Several matches per lookup is an enterprise feature: no CLI option ──
-
-
+# Several matches per lookup is an enterprise feature: no CLI option
 class TestEnrichOffersNoMultipleResults:
     def test_enrich_rejects_multiple_and_limit(self, monkeypatch):
         _mock_config(monkeypatch)
