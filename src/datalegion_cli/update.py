@@ -87,7 +87,6 @@ async def _detect_install_method() -> str:
     """Detect how the CLI was installed. Returns: brew, github, git, or pip."""
     from datalegion_cli.config import load_config
 
-    # Check config for explicit install_method
     cfg = load_config()
     method = str(cfg.get("install_method", "")).lower()
     if method in ("brew", "github", "git", "pip"):
@@ -159,7 +158,6 @@ async def _find_release_asset(version: str | None = None) -> str | None:
             data = resp.json()
 
         assets = data.get("assets", [])
-        # Prefer .whl, fall back to .tar.gz
         for ext in (".whl", ".tar.gz"):
             for asset in assets:
                 name = asset.get("name", "")

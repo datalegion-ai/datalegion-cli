@@ -15,6 +15,7 @@ class APIError(Exception):
     """Raised on non-2xx API responses."""
 
     def __init__(self, status_code: int, error: str, message: str, details: Any = None):
+        """Keep the API's status, error code, message and details."""
         self.status_code = status_code
         self.error = error
         self.message = message
@@ -22,6 +23,7 @@ class APIError(Exception):
         super().__init__(f"[{status_code}] {error}: {message}")
 
     def to_dict(self) -> dict[str, Any]:
+        """The error as JSON output: status_code, error, message, and details when there are any."""
         d: dict[str, Any] = {
             "status_code": self.status_code,
             "error": self.error,
@@ -51,6 +53,11 @@ class LegionClient:
         api_key: str | None = None,
         timeout: float = 60.0,
     ):
+        """Use the given base URL and key, else the configured ones (``config set``, ``LEGION_*``).
+
+        Raises:
+            SystemExit: no API key is given or configured.
+        """
         self._base_url = base_url or get_base_url()
         self._api_key = (api_key or "").strip() or get_api_key()
         self._timeout = timeout
@@ -68,14 +75,14 @@ class LegionClient:
                 headers={
                     "API-Key": self._api_key,
                     "Content-Type": "application/json",
-                    # Lets the API tell CLI traffic apart (its request log
-                    # classifies datalegion-cli/* as 'cli').
+                    # Lets the API tell CLI traffic apart
                     "User-Agent": f"datalegion-cli/{__version__}",
                 },
             )
         return self._client
 
     async def close(self) -> None:
+        """Close the HTTP connection, if one is open."""
         if self._client and not self._client.is_closed:
             await self._client.aclose()
 
@@ -87,6 +94,11 @@ class LegionClient:
         payload: dict[str, Any] | None = None,
         params: dict[str, Any] | None = None,
     ) -> dict[str, Any] | list[Any]:
+        """Call the API and return its JSON body, routing to /sandbox/ in sandbox mode where it exists.
+
+        Raises:
+            APIError: the API answered 400 or above.
+        """
         client = await self._get_client()
         if self._sandbox and endpoint in SANDBOX_PATHS:
             endpoint = f"/sandbox{endpoint}"
@@ -114,7 +126,6 @@ class LegionClient:
                     message=resp.text,
                 ) from exc
 
-        # Expose credit headers
         self.last_credits_used = resp.headers.get("Credits-Used")
         self.last_credits_remaining = resp.headers.get("Credits-Remaining")
         # search/discover: why a filter was flagged and what to change
@@ -122,54 +133,68 @@ class LegionClient:
 
         return resp.json()
 
-    # ── Convenience methods ──────────────────────────────────────────
-
     async def person_enrich(self, **kwargs: Any) -> dict[str, Any]:
+        """POST /person/enrich with the given identifiers; the API's response."""
         return await self.request("POST", "/person/enrich", payload=_strip(kwargs))
 
     async def person_search(self, **kwargs: Any) -> dict[str, Any]:
+        """POST /person/search; the API's response."""
         return await self.request("POST", "/person/search", payload=_strip(kwargs))
 
     async def person_count(self, **kwargs: Any) -> dict[str, Any]:
+        """POST /person/search/count (free); the API's response."""
         return await self.request("POST", "/person/search/count", payload=_strip(kwargs))
 
     async def person_discover(self, **kwargs: Any) -> dict[str, Any]:
+        """POST /person/discover; the API's response."""
         return await self.request("POST", "/person/discover", payload=_strip(kwargs))
 
     async def person_bulk(self, **kwargs: Any) -> dict[str, Any]:
+        """POST /person/enrich/bulk; the API's response."""
         return await self.request("POST", "/person/enrich/bulk", payload=_strip(kwargs))
 
     async def company_enrich(self, **kwargs: Any) -> dict[str, Any]:
+        """POST /company/enrich with the given identifiers; the API's response."""
         return await self.request("POST", "/company/enrich", payload=_strip(kwargs))
 
     async def company_search(self, **kwargs: Any) -> dict[str, Any]:
+        """POST /company/search; the API's response."""
         return await self.request("POST", "/company/search", payload=_strip(kwargs))
 
     async def company_count(self, **kwargs: Any) -> dict[str, Any]:
+        """POST /company/search/count (free); the API's response."""
         return await self.request("POST", "/company/search/count", payload=_strip(kwargs))
 
     async def company_discover(self, **kwargs: Any) -> dict[str, Any]:
+        """POST /company/discover; the API's response."""
         return await self.request("POST", "/company/discover", payload=_strip(kwargs))
 
     async def company_bulk(self, **kwargs: Any) -> dict[str, Any]:
+        """POST /company/enrich/bulk; the API's response."""
         return await self.request("POST", "/company/enrich/bulk", payload=_strip(kwargs))
 
     async def utility_clean(self, **kwargs: Any) -> dict[str, Any]:
+        """POST /utility/clean; the API's response."""
         return await self.request("POST", "/utility/clean", payload=_strip(kwargs))
 
     async def utility_hash(self, email: str) -> dict[str, Any]:
+        """POST /utility/hash/email; the email's hashes."""
         return await self.request("POST", "/utility/hash/email", payload={"email": email})
 
     async def utility_validate(self, **kwargs: Any) -> dict[str, Any]:
+        """POST /utility/validate; the API's response."""
         return await self.request("POST", "/utility/validate", payload=_strip(kwargs))
 
     async def utility_report(self, kind: str, **kwargs: Any) -> dict[str, Any]:
+        """POST /utility/report/{kind} (``person`` or ``company``); the API's response."""
         return await self.request("POST", f"/utility/report/{kind}", payload=_strip(kwargs))
 
     async def credits_balance(self) -> dict[str, Any]:
+        """GET /credits: the team's balance per contract."""
         return await self.request("GET", "/credits")
 
     async def credits_usage(self, **kwargs: Any) -> dict[str, Any]:
+        """GET /credits/usage with the given filters; the API's response."""
         return await self.request("GET", "/credits/usage", params=_strip(kwargs))
 
 

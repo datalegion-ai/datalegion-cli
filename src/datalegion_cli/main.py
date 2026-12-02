@@ -23,14 +23,11 @@ app = typer.Typer(
     rich_markup_mode="rich",
 )
 
-# ── Register sub-command groups ──────────────────────────────────────
 
 app.add_typer(person.app, name="person")
 app.add_typer(company.app, name="company")
 app.add_typer(utility.app, name="utility")
 app.add_typer(credits.app, name="credits")
-
-# ── Global callback for shared flags ────────────────────────────────
 
 
 @app.callback()
@@ -50,9 +47,6 @@ def main_callback(
     if sandbox:
         # Read by config.load_config, so every client this run creates is in sandbox mode.
         os.environ["LEGION_SANDBOX"] = "1"
-
-
-# ── Top-level commands ───────────────────────────────────────────────
 
 
 @app.command()
@@ -87,7 +81,6 @@ async def config(
         return
 
     if action == "list":
-        # Mask the API key for display
         display = dict(cfg)
         if display.get("api_key"):
             display["api_key"] = _mask(str(display["api_key"]))
@@ -106,7 +99,6 @@ async def config(
     if action == "set":
         if not key or value is None:
             raise typer.BadParameter("Both key and value required for 'set'.")
-        # Type coercion for booleans
         if value.lower() in ("true", "1", "yes"):
             cfg[key] = True
         elif value.lower() in ("false", "0", "no"):

@@ -1,6 +1,6 @@
 """Sign in from the terminal and get a key for this machine (OAuth device authorization).
 
-``datalegion-cli login`` asks Data Legion's sign-in server (WorkOS AuthKit) for a
+``datalegion-cli login`` asks Data Legion's sign-in server for a
 device code, shows the person a link and a short code to approve, polls until they
 do, then trades the access token at ``POST /agent/key`` for an API key that belongs
 to this machine. The key is stored encrypted like one set with ``config set``.
@@ -35,6 +35,7 @@ class LoginError(Exception):
     """Sign-in failed; the message is fit to show the person."""
 
     def __init__(self, message: str, *, code: str = "login_failed", details: Any = None):
+        """Keep the message, an error code for JSON output, and any details."""
         super().__init__(message)
         self.code = code
         self.details = details

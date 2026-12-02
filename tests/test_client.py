@@ -48,7 +48,7 @@ class TestLegionClientInit:
         assert client._timeout == 10.0
 
     async def test_sends_identifying_user_agent(self):
-        """The API's request log classifies datalegion-cli/* as CLI traffic."""
+        """Requests identify the CLI and its version in the User-Agent."""
         from datalegion_cli import __version__
 
         client = LegionClient(base_url="https://x.local", api_key="legion_k")
@@ -134,7 +134,6 @@ class TestRequest:
         await mock_client.close()
         mock_client._client.aclose.assert_called_once()
 
-        # Already closed
         mock_client._client.is_closed = True
         await mock_client.close()  # should not raise
 
@@ -164,11 +163,6 @@ class TestConvenienceMethods:
         await mock_client.person_search(query="SELECT * FROM people", limit=5)
         assert http.post.call_args[0][0] == "/person/search"
 
-    # async def test_person_discover(self, mock_client, monkeypatch):
-    #     http = await self._setup_mock(mock_client, monkeypatch)
-    #     await mock_client.person_discover(query="engineers in SF")
-    #     assert http.post.call_args[0][0] == "/person/discover"
-
     async def test_person_bulk(self, mock_client, monkeypatch):
         http = await self._setup_mock(mock_client, monkeypatch)
         await mock_client.person_bulk(items=[{"email": "a@b.com"}])
@@ -183,11 +177,6 @@ class TestConvenienceMethods:
         http = await self._setup_mock(mock_client, monkeypatch)
         await mock_client.company_search(query="SELECT * FROM companies", limit=5)
         assert http.post.call_args[0][0] == "/company/search"
-
-    # async def test_company_discover(self, mock_client, monkeypatch):
-    #     http = await self._setup_mock(mock_client, monkeypatch)
-    #     await mock_client.company_discover(query="AI startups")
-    #     assert http.post.call_args[0][0] == "/company/discover"
 
     async def test_company_bulk(self, mock_client, monkeypatch):
         http = await self._setup_mock(mock_client, monkeypatch)

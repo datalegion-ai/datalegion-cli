@@ -14,7 +14,7 @@ def setup_logging(*, verbose: bool = False, quiet: bool = False) -> None:
     - --verbose: DEBUG+ to stderr
     - --quiet: suppress all log output
     """
-    logger.remove()  # Remove default handler
+    logger.remove()
 
     if quiet:
         return
