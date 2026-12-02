@@ -5,6 +5,7 @@ Every test can fail, no test swallows an exception, and no two tests share a bod
 the copy itself is checked here.
 """
 
+import re
 import tomllib
 from pathlib import Path
 
@@ -26,9 +27,12 @@ def test_no_two_tests_share_a_body() -> None:
     assert conventions.duplicate_test_bodies(REPO) == []
 
 
-def test_the_vendored_copy_names_its_release() -> None:
+def test_the_vendored_copy_carries_the_shared_header() -> None:
     header = VENDORED.read_text().splitlines()[0]
-    assert header.startswith("# Vendored from the shared test conventions, v")
+    assert re.fullmatch(
+        r"# Vendored from the shared test conventions, v\d+\.\d+\.\d+\. Do not edit: re-copy it; the upgrade sweep diffs it\.",
+        header,
+    ), header
 
 
 def test_uv_resolves_no_release_under_a_day_old():
