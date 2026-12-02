@@ -90,6 +90,7 @@ select = [
     "SIM",   # flake8-simplify
     "TCH",   # flake8-type-checking
     "RUF",   # ruff-specific rules
+    "ERA",   # commented-out code
 ]
 ignore = [
     "E501",  # line length (handled by formatter)
