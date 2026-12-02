@@ -107,9 +107,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Every action pinned to a commit SHA, no persisted checkout token, no cache in release jobs, permissions
-      # per job. zizmor fails on any finding; its online audits flag known-vulnerable actions, which Dependabot
-      # does not alert on for SHA pins.
+      # Every action pinned to a commit SHA, no persisted checkout token, no cache in release jobs,
+      # permissions per job. zizmor fails on any finding; its online audits flag known-vulnerable
+      # actions, which Dependabot does not alert on for SHA pins.
       - name: Run zizmor
         uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
