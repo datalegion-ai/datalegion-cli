@@ -98,6 +98,7 @@ class LegionClient:
 
         Raises:
             APIError: the API answered 400 or above.
+            httpx.HTTPError: the request timed out or could not connect (raised unchanged).
         """
         client = await self._get_client()
         if self._sandbox and endpoint in SANDBOX_PATHS:

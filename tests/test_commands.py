@@ -509,6 +509,7 @@ class TestCreditsUsage:
         assert result.exit_code == 0
 
 
+# Several matches per lookup is an enterprise feature: no CLI option
 class TestEnrichOffersNoMultipleResults:
     def test_enrich_rejects_multiple_and_limit(self, monkeypatch):
         _mock_config(monkeypatch)
