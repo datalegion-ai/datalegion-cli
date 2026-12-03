@@ -1,4 +1,4 @@
-# Vendored from the shared test conventions, v0.4.116. Do not edit: re-copy it; the upgrade sweep diffs it.
+# Vendored from the shared test conventions, v0.4.168. Do not edit: re-copy it; the upgrade sweep diffs it.
 """The test-suite conventions every Data Legion repo holds, checked from a repo's tracked files.
 
 1. Every test can fail: it asserts, raises or expects a raise (``pytest.raises``/``warns``, a mock
@@ -46,8 +46,8 @@ def _tests(tree: ast.Module) -> list[Test]:
     """Return the tests pytest collects, each with the classes it sits in.
 
     Module-level ``test*`` and ``test*`` methods of ``Test*`` classes, a ``Test*`` class nested in
-    one included. A ``test*`` function nested in a fixture or another function (a route handler named
-    ``test_endpoint``) is no test.
+    one included. A ``test*`` function nested in a fixture or another function (a route handler
+    named ``test_endpoint``) is no test.
     """
     found: list[Test] = []
 
