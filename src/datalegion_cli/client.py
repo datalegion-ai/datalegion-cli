@@ -34,8 +34,8 @@ class APIError(Exception):
         return d
 
 
-# Endpoints the API mirrors under /sandbox/: sample records (Jane Sandbox, Sandbox Corp), no credits.
-# Utilities, reports, credits and dynamic bulk have no sandbox and call the real API.
+# Endpoints the API mirrors under /sandbox/: sample records (Jane Sandbox, Sandbox Corp), no
+# credits. Utilities, reports, credits and dynamic bulk have no sandbox and call the real API.
 SANDBOX_PATHS = frozenset(
     f"/{entity}/{op}"
     for entity in ("person", "company")
@@ -94,7 +94,7 @@ class LegionClient:
         payload: dict[str, Any] | None = None,
         params: dict[str, Any] | None = None,
     ) -> dict[str, Any] | list[Any]:
-        """Call the API and return its JSON body, routing to /sandbox/ in sandbox mode where it exists.
+        """Call the API and return its JSON body, via /sandbox/ in sandbox mode where it exists.
 
         Raises:
             APIError: the API answered 400 or above.

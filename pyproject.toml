@@ -91,14 +91,22 @@ select = [
     "TCH",   # flake8-type-checking
     "RUF",   # ruff-specific rules
     "ERA",   # commented-out code
+    "W505",  # comment and docstring width
 ]
 ignore = [
     "E501",  # line length (handled by formatter)
 ]
 
+[tool.ruff.lint.pycodestyle]
+max-doc-length = 100
+
 [tool.ruff.lint.per-file-ignores]
 # A byte-identical copy of the shared conventions module, held to its source's lint, not edited here
-"tests/_conventions.py" = ["SIM", "TC"]
+"tests/_conventions.py" = ["SIM", "TC", "W505"]
+# Copied byte for byte across the fleet's repos
+".github/scripts/check_workflow_names.py" = ["W505"]
+# Typer --help text, whose examples are copy-paste commands
+"src/datalegion_cli/commands/{company,person,utility}.py" = ["W505"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["datalegion_cli"]

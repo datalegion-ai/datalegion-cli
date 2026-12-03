@@ -54,7 +54,7 @@ def _json_object(text: str, what: str) -> dict[str, Any]:
 def search_inputs(
     query: str | None, filters: str | None, sql: str | None, es_query: str | None
 ) -> dict[str, Any]:
-    """Exactly one of the search inputs, each sent by its own name; the positional query is SQL or a query object."""
+    """Exactly one search input, sent by its own name; a positional query is SQL or an object."""
     given = [
         name
         for name, v in (

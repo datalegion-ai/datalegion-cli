@@ -1,4 +1,4 @@
-"""Auto-update — checks PyPI for a newer release and self-updates via brew, github, git, uv, or pip."""
+"""Auto-update: check PyPI for a newer release, then update via brew, github, git, uv or pip."""
 
 from __future__ import annotations
 
