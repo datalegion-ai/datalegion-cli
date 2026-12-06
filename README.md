@@ -164,17 +164,6 @@ For deep paging, pass each page's `next_cursor` back with `--cursor`; the last p
 datalegion-cli person search --filters '{"state_code": "OH"}' --limit 100 --cursor "<next_cursor from the last page>"
 ```
 
-### Count Before You Search
-
-`count` takes what `search` takes and prints how many records match, rounded, without returning any. It is free and works with zero credits left: it needs an active plan that includes search (10 a minute and 100 an hour; 5 and 30 on a free trial). Fields that identify one record (ids, names, emails, phones, URLs, domains, tickers) are refused: use `enrich` for one record.
-
-```bash
-datalegion-cli person count --filters '{"job_title": "nurse practitioner", "company_industry": "hospitals and health care"}'
-# {"total": 110000, "total_status": "about"}
-```
-
-`total_status` is `about`, `at_least` (counting ran out of time: a lower bound) or `under` (fewer than 10).
-
 ### Person Discover (Beta)
 
 ```bash
@@ -216,7 +205,6 @@ datalegion-cli company enrich --name "Stripe" --industry "Financial Services"
 ```bash
 datalegion-cli company search --filters '{"industry": "software development", "locations.city": "austin", "locations.primary": true}'
 datalegion-cli company search --sql "SELECT * FROM companies WHERE industry ILIKE '%software%' AND legion_employee_count > 100"
-datalegion-cli company count --filters '{"industry": "banking", "locations.country_code": "GB"}'
 ```
 
 ### Company Discover (Beta)
