@@ -1,0 +1,6 @@
+pre-commit:
+  commands:
+    lint:
+      run: uv run ruff check --fix src/ tests/ && uv run ruff format src/ tests/
+      # Lint fixes files in place; without this the commit records the unfixed staged copy.
+      stage_fixed: true
