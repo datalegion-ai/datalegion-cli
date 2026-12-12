@@ -1,6 +1,6 @@
 # The lint settings every Python repo extends. A repo's own pyproject.toml holds its target version and
-# its exceptions, each with a reason. Use `extend-per-file-ignores` there: `per-file-ignores` and
-# `extend-ignore-names` replace the lists below instead of adding to them.
+# its exceptions, each with a reason. Use `extend-per-file-ignores` there: `per-file-ignores`,
+# `extend-ignore-names` and the formatter's `exclude` replace the lists below, never add to them.
 # Copied exactly into each repo, public ones included: change it at its source.
 line-length = 100
 # ruff would format the Python inside Markdown, which mdformat owns

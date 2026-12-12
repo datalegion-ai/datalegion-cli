@@ -2,8 +2,9 @@
 
 The first word starts with a capital; every later word is lowercase unless it is a proper noun or
 product name (PROPER), an acronym or mixed-case name (GitHub, PyPI, AWS), or holds a digit. Text in
-`${{ }}`, backticks and double quotes is left alone. A new proper noun goes in PROPER (or PHRASES for
-a multi-word name). The same file lives in every repo's .github/scripts/; keep the copies identical.
+`${{ }}`, backticks and double quotes is left alone. A new proper noun goes in PROPER (or PHRASES
+for a multi-word name). The same file lives in every repo's .github/scripts/; keep the copies
+identical.
 """
 
 import re
