@@ -1,0 +1,54 @@
+# The lint settings every Python repo extends. A repo's own pyproject.toml holds its target version and
+# its exceptions, each with a reason. Use `extend-per-file-ignores` there: `per-file-ignores` and
+# `extend-ignore-names` replace the lists below instead of adding to them.
+# Copied exactly into each repo, public ones included: change it at its source.
+line-length = 100
+# ruff would format the Python inside Markdown, which mdformat owns
+extend-exclude = ["*.md"]
+
+[format]
+# The same copies: a newer target version would format them differently
+exclude = ["_conventions.py", "check_workflow_names.py"]
+
+[lint]
+preview = true
+# A preview rule runs only when named here, so a ruff update never turns one on by surprise
+explicit-preview-rules = true
+select = [
+    "E", "F", "W291", "W505", "W605", # pycodestyle, pyflakes
+    "B", "B909", "ASYNC", "DTZ", "LOG", "PGH", "PLE", "T10", # likely bugs
+    "PLW0127", "PLW0129", "PLW0133", "PLW1510",
+    "I", "N", "UP", "RUF", "RUF027", "D", "ERA", "T20",
+    "C4", "EXE", "FLY", "FURB", "ISC", "PERF", "PIE", "PT", "RET", "SIM",
+]
+ignore = [
+    "DTZ007", # a parsed date has no zone to give
+    "D202", # a blank line after a docstring is fine
+    "E501", # ruff format owns code width
+    "N818", # not every exception is an error
+    "PLE1205", # misreads loguru's {}
+    "PT018", # one assert may hold two conditions
+    "C408", "PERF401", "PERF403", "RET504", "SIM102", "SIM103", "SIM108", # reshape code that already works
+    "SIM905", # a word list reads better as "a b c".split() than one word a line
+]
+
+[lint.per-file-ignores]
+"**/{tests,test}/**" = ["D", "DTZ", "PLE2502", "T20"]
+"**/{conftest,test_*}.py" = ["D", "DTZ", "PLE2502", "T20"]
+"**/{scripts,skills}/**" = ["T20"]
+"lint.py" = ["T20"]
+# Copied exactly from their source repos, so their long first lines stay
+"**/{_conventions,check_workflow_names}.py" = ["W505"]
+
+[lint.pep8-naming]
+# pyspark's functions and types, and method names other libraries call
+extend-ignore-names = ["F", "T", "visit_*", "do_GET", "do_POST"]
+
+[lint.pycodestyle]
+max-doc-length = 100
+
+[lint.pydocstyle]
+convention = "google"
+
+[lint.isort]
+combine-as-imports = true

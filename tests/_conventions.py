@@ -1,4 +1,4 @@
-# Vendored from the shared test conventions, v0.4.195. Do not edit: re-copy it; the upgrade sweep diffs it.
+# Vendored from the shared test conventions, v0.4.196. Do not edit: re-copy it; the upgrade sweep diffs it.
 """The conventions every Data Legion repo holds, checked from a repo's tracked files.
 
 1. Every test can fail: it asserts, raises or expects a raise (``pytest.raises``/``warns``, a mock
@@ -11,6 +11,9 @@
    only with the files its ``paths`` name, and ``CLAUDE.md`` lists it, for work that opens none.
 5. Guidance (``CLAUDE.md``, rules, skills) holds nothing that goes out of date: it says where to
    read a version, a status or a count, never the value (``goes_stale``).
+6. A comment or docstring signs nothing with a person or a date (``signed_comments``): the rule goes
+   in guidance, the story in the pull request.
+7. Every ``.json`` file parses (``broken_json``): a broken migration otherwise fails when applied.
 
 Standard library only, and nothing else from datalegion_shared imports this or is imported here:
 a consumer's standardization caches fingerprint every shared module its code imports, so this
@@ -21,8 +24,12 @@ byte-identical copy of this file; the upgrade sweep diffs the copies against thi
 from __future__ import annotations
 
 import ast
+import io
+import json
 import re
 import subprocess
+import tokenize
+from collections.abc import Iterator
 from pathlib import Path
 
 TEST_FILES = ("*test_*.py", "*_test.py")
@@ -66,6 +73,27 @@ DATED = re.compile(
 FRONT_MATTER = re.compile(r"\A---\n.*?\n---\n", re.DOTALL)
 BLOCK = re.compile(r"\n\s*\n|\n(?=\s*(?:[-*|]|\d+\.) )")
 
+_DAY = r"20[2-4]\d-[01]\d(?:-[0-3]\d)?"
+# "(measured, 2026-01-31)", "(2026-01-31, the outage)", "user, 2026-01-31". Never a bare date:
+# nearly always an example, a law or a clock change
+SIGNED = re.compile(
+    rf"(?<!\w)\([^()]*[^\W\d][^()]*[,;] {_DAY}\)|(?<!\w)\({_DAY}[,;] [^\W\d][^()]*\)"
+    rf"|\b(?:user|review(?:er)?|measured|audited|decided|incident|outage),? (?:on |of )?\(?{_DAY}",
+    re.IGNORECASE,
+)
+QUOTED = re.compile(r"`[^`\n]*`|\"[^\"\n]*\"|(?<!\w)'[^'\n]*'(?!\w)|https?://\S+")
+COMMENTS = {
+    ("*.ts", "*.tsx", "*.mts", "*.js", "*.mjs"): re.compile(
+        r"/\*.*?\*/|(?<![:\w\"'`])//[^\n]*", re.DOTALL
+    ),
+    ("*.sh", "*.yml", "*.yaml", "*.toml", "*.tf"): re.compile(
+        r"(?:^|(?<=\s))#[^\n]*", re.MULTILINE
+    ),
+    ("*.sql",): re.compile(r"(?:^|(?<=\s))--\s[^\n]*", re.MULTILINE),
+}
+# These hold comments, so json can't read them
+JSON_WITH_COMMENTS = re.compile(r"(^|/)(tsconfig[^/]*|jsconfig|devcontainer|\.vscode/[^/]*)\.json$")
+
 
 def _tracked(root: Path, patterns: tuple[str, ...]) -> dict[str, ast.Module]:
     names = subprocess.run(
@@ -104,7 +132,9 @@ def _tests(tree: ast.Module) -> list[Test]:
     return found
 
 
-def _where(name: str, classes: tuple[ast.ClassDef, ...], fn: ast.AST) -> str:
+def _where(
+    name: str, classes: tuple[ast.ClassDef, ...], fn: ast.FunctionDef | ast.AsyncFunctionDef
+) -> str:
     """``file::Class::test``, so two same-named methods in two classes can be told apart."""
     return "::".join([name, *(cls.name for cls in classes), fn.name])
 
@@ -176,7 +206,7 @@ def swallowing_tests(root: Path, tests: tuple[str, ...] = TEST_FILES) -> list[st
     return found
 
 
-def _self_members_used(fn: ast.AST, cls: ast.ClassDef | None) -> list[ast.AST]:
+def _self_members_used(fn: ast.AST, cls: ast.ClassDef | None) -> list[ast.stmt]:
     """Return the definitions of the ``self.X`` members a method uses, from its own class."""
     if cls is None:
         return []
@@ -187,11 +217,12 @@ def _self_members_used(fn: ast.AST, cls: ast.ClassDef | None) -> list[ast.AST]:
     }
     members = []
     for node in cls.body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in used:
-            members.append(node)
-        elif isinstance(node, (ast.Assign, ast.AnnAssign)) and any(
-            isinstance(t, ast.Name) and t.id in used
-            for t in (node.targets if isinstance(node, ast.Assign) else [node.target])
+        if (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in used) or (
+            isinstance(node, (ast.Assign, ast.AnnAssign))
+            and any(
+                isinstance(t, ast.Name) and t.id in used
+                for t in (node.targets if isinstance(node, ast.Assign) else [node.target])
+            )
         ):
             members.append(node)
     return members
@@ -211,7 +242,9 @@ def duplicate_test_bodies(root: Path, tests: tuple[str, ...] = TEST_FILES) -> li
             if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
                 body = body[1:]
             used = _self_members_used(fn, classes[-1] if classes else None)
-            key = ast.dump(ast.Module(body=[*fn.decorator_list, *body, *used], type_ignores=[]))
+            key = ast.dump(
+                ast.Module(body=[*map(ast.Expr, fn.decorator_list), *body, *used], type_ignores=[])
+            )
             by_body.setdefault(key, []).append(_where(name, classes, fn))
     return [names for names in by_body.values() if len(names) > 1]
 
@@ -324,4 +357,64 @@ def guidance_problems(root: Path) -> list[str]:
             for row in re.findall(r"^\| `([\w./-]+\.md)`", core, flags=re.MULTILINE)
             if row not in short.values()
         ]
+    return problems
+
+
+def _names(root: Path, *patterns: str) -> list[str]:
+    listed = subprocess.run(
+        ["git", "ls-files", "-z", *patterns], cwd=root, capture_output=True, text=True, check=True
+    ).stdout.split("\0")[:-1]
+    return [name for name in listed if (root / name).is_file()]
+
+
+def _python_comments(text: str) -> Iterator[tuple[int, str]]:
+    for token in tokenize.generate_tokens(io.StringIO(text).readline):
+        if token.type == tokenize.COMMENT:
+            yield token.start[0], token.string
+    documented = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, documented) and (docstring := ast.get_docstring(node, clean=False)):
+            yield node.body[0].lineno, docstring
+
+
+def signed_comments(root: Path) -> list[str]:
+    """Return each comment or docstring line that names who asked or the day it was true.
+
+    A net, not proof. A date the reader needs, such as a law's, passes in backticks. Applied
+    migrations are left alone: they never change.
+    """
+    problems = []
+    for patterns, comment in {("*.py",): None, **COMMENTS}.items():
+        for name in _names(root, *patterns):
+            if "migrations/" in name:
+                continue
+            try:
+                text = (root / name).read_text(encoding="utf-8")
+                comments = (
+                    [(text.count("\n", 0, m.start()) + 1, m[0]) for m in comment.finditer(text)]
+                    if comment
+                    else list(_python_comments(text))
+                )
+            except (SyntaxError, ValueError, tokenize.TokenError) as error:
+                problems.append(f"{name}: can't be read: {error}")
+                continue
+            problems += [
+                f"{name}:{first + offset}: {line.strip()[:100]}"
+                for first, comment_text in comments
+                for offset, line in enumerate(comment_text.splitlines())
+                if SIGNED.search(QUOTED.sub("", line))
+            ]
+    return problems
+
+
+def broken_json(root: Path) -> list[str]:
+    """Return each tracked ``.json`` file that does not parse, with why."""
+    problems = []
+    for name in _names(root, "*.json"):
+        if JSON_WITH_COMMENTS.search(name):
+            continue
+        try:
+            json.loads((root / name).read_text(encoding="utf-8"))
+        except ValueError as error:
+            problems.append(f"{name}: {error}")
     return problems

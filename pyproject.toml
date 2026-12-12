@@ -71,46 +71,34 @@ dev = [
     "pytest>=8.3.0",
     "pytest-asyncio>=0.24.0",
     "ruff>=0.8.0",
+    "ty>=1.4.0",
     "lefthook>=2.1.10",
 ]
 
 [tool.ruff]
+extend = "ruff-base.toml"
 target-version = "py311"
-line-length = 100
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = [
-    "E",     # pycodestyle errors
-    "W",     # pycodestyle warnings
-    "F",     # pyflakes
-    "I",     # isort
-    "N",     # pep8-naming
-    "UP",    # pyupgrade
-    "B",     # flake8-bugbear
-    "SIM",   # flake8-simplify
-    "TCH",   # flake8-type-checking
-    "RUF",   # ruff-specific rules
-    "ERA",   # commented-out code
-    "W505",  # comment and docstring width
-]
-ignore = [
-    "E501",  # line length (handled by formatter)
-]
+extend-select = ["TC"]
 
-[tool.ruff.lint.pycodestyle]
-max-doc-length = 100
-
-[tool.ruff.lint.per-file-ignores]
-# A byte-identical copy of the shared conventions module, held to its source's lint, not edited here
-"tests/_conventions.py" = ["SIM", "TC", "W505"]
-# Copied byte for byte across the fleet's repos
-".github/scripts/check_workflow_names.py" = ["W505"]
+[tool.ruff.lint.extend-per-file-ignores]
+# An exact copy, held to its source's rules
+"tests/_conventions.py" = ["TC"]
 # Typer --help text, whose examples are copy-paste commands
 "src/datalegion_cli/commands/{company,person,utility}.py" = ["W505"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["datalegion_cli"]
+
+[tool.ty.environment]
+python-version = "3.11"
+
+# A test passes bad values on purpose, and a None it didn't expect fails it anyway
+[[tool.ty.overrides]]
+include = ["**/tests/**", "**/test_*.py", "**/conftest.py"]
+rules = { invalid-argument-type = "ignore", missing-attribute = "ignore", missing-union-attribute = "ignore", no-matching-overload = "ignore", not-callable = "ignore", not-iterable = "ignore", not-subscriptable = "ignore", unknown-argument = "ignore", unsupported-operator = "ignore" }
 
 [tool.pytest.ini_options]
 asyncio_default_fixture_loop_scope = "function"

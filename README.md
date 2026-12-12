@@ -303,7 +303,7 @@ uv run lefthook install
 uv run pytest
 
 # Lint
-uv run ruff check src/ tests/
+uv run ruff check src/ tests/ && uv run ty check
 
 # Build wheel
 uv build

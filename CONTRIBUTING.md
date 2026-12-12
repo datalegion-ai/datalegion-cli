@@ -15,6 +15,7 @@ Thank you for your interest in contributing to the Data Legion CLI.
 uv sync                           # Install dependencies
 uv run lefthook install           # Arm the git hooks (pre-commit lint)
 uv run ruff check src/ tests/     # Lint
+uv run ty check                   # Check types
 uv run ruff format src/ tests/    # Format
 uv run pytest                     # Run tests (the live ones need DATALEGION_API_KEY)
 uv build                          # Build the package

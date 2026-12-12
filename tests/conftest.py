@@ -10,7 +10,7 @@ import pytest
 from datalegion_cli.client import LegionClient
 
 
-@pytest.fixture()
+@pytest.fixture
 def tmp_config_dir(tmp_path, monkeypatch):
     """Point config to a temp directory so tests don't touch ~/.datalegion."""
     monkeypatch.setenv("LEGION_CONFIG_DIR", str(tmp_path))
@@ -22,7 +22,7 @@ def tmp_config_dir(tmp_path, monkeypatch):
     return tmp_path
 
 
-@pytest.fixture()
+@pytest.fixture
 def mock_api_key(monkeypatch):
     """Provide a fake API key via env so the client doesn't raise."""
     monkeypatch.setenv(
@@ -48,7 +48,7 @@ def make_response(
     )
 
 
-@pytest.fixture()
+@pytest.fixture
 def mock_client(mock_api_key):
     """Return a LegionClient with a mocked transport (no real HTTP)."""
     client = LegionClient(base_url="https://test.api.local", api_key=mock_api_key)

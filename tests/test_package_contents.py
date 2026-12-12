@@ -98,6 +98,7 @@ def test_sdist_tests_pass_from_the_sdist_alone(dist: Path, tmp_path: Path) -> No
         env=env,
         capture_output=True,
         text=True,
+        check=False,
     )
     imported = subprocess.run(
         [sys.executable, "-c", "import datalegion_cli; print(datalegion_cli.__file__)"],

@@ -27,6 +27,10 @@ def test_no_two_tests_share_a_body() -> None:
     assert conventions.duplicate_test_bodies(REPO) == []
 
 
+def test_comments_are_unsigned_and_json_parses() -> None:
+    assert conventions.signed_comments(REPO) + conventions.broken_json(REPO) == []
+
+
 def test_the_vendored_copy_carries_the_shared_header() -> None:
     header = VENDORED.read_text().splitlines()[0]
     assert re.fullmatch(

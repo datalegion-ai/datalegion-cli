@@ -24,6 +24,7 @@ jobs:
       - run: uv sync --frozen --group dev
       - run: uv run ruff check src/ tests/
       - run: uv run ruff format --check src/ tests/
+      - run: uv run ty check
 
   test-python:
     name: Test (Python ${{ matrix.python-version }})
