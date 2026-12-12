@@ -296,6 +296,9 @@ datalegion-cli --sandbox person enrich --email anyone@example.com
 # Install dev dependencies
 uv sync
 
+# Arm the git hook (lint before each commit)
+uv run lefthook install
+
 # Run tests
 uv run pytest
 
@@ -305,6 +308,8 @@ uv run ruff check src/ tests/
 # Build wheel
 uv build
 ```
+
+See [CONTRIBUTING.md](https://github.com/datalegion-ai/datalegion-cli/blob/main/CONTRIBUTING.md) to contribute, and [SECURITY.md](https://github.com/datalegion-ai/datalegion-cli/blob/main/SECURITY.md) to report a vulnerability.
 
 ## License
 
