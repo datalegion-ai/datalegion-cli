@@ -1,5 +1,5 @@
-# Vendored from the shared test conventions, v0.4.168. Do not edit: re-copy it; the upgrade sweep diffs it.
-"""The test-suite conventions every Data Legion repo holds, checked from a repo's tracked files.
+# Vendored from the shared test conventions, v0.4.193. Do not edit: re-copy it; the upgrade sweep diffs it.
+"""The conventions every Data Legion repo holds, checked from a repo's tracked files.
 
 1. Every test can fail: it asserts, raises or expects a raise (``pytest.raises``/``warns``, a mock
    ``assert_*``, ``fail``), itself or through a helper anywhere in the tests (``conftest.py``
@@ -7,6 +7,8 @@
    its name (``..._does_not_raise`` / ``..._do_not_raise``) and can fail by raising.
 2. No test swallows an exception with ``except ...: pass``: it passes whatever happened.
 3. No two tests share a body (decorators included): the second name's behavior goes untested.
+4. ``CLAUDE.md`` loads in every session, so it stays short. Each file in ``.claude/rules/`` loads
+   only with the files its ``paths`` name, and ``CLAUDE.md`` lists it, for work that opens none.
 
 Standard library only, and nothing else from datalegion_shared imports this or is imported here:
 a consumer's standardization caches fingerprint every shared module its code imports, so this
@@ -24,6 +26,9 @@ from pathlib import Path
 TEST_FILES = ("*test_*.py", "*_test.py")
 HELPER_FILES = ("*tests/*.py", "*conftest.py")
 NO_RAISE_SUFFIXES = ("_does_not_raise", "_do_not_raise")
+GUIDANCE_MAX_LINES = 200
+# Claude Code reads only the start of a longer file that loads on demand
+GUIDANCE_MAX_CHARS = 40_000
 
 
 def _tracked(root: Path, patterns: tuple[str, ...]) -> dict[str, ast.Module]:
@@ -173,3 +178,93 @@ def duplicate_test_bodies(root: Path, tests: tuple[str, ...] = TEST_FILES) -> li
             key = ast.dump(ast.Module(body=[*fn.decorator_list, *body, *used], type_ignores=[]))
             by_body.setdefault(key, []).append(_where(name, classes, fn))
     return [names for names in by_body.values() if len(names) > 1]
+
+
+def _expand(glob: str) -> list[str]:
+    """Return the globs a ``{a,b}`` glob stands for."""
+    braces = re.search(r"\{([^{}]*)\}", glob)
+    if not braces:
+        return [glob]
+    head, tail = glob[: braces.start()], glob[braces.end() :]
+    return [g for option in braces[1].split(",") for g in _expand(head + option + tail)]
+
+
+def _glob_regex(glob: str) -> re.Pattern[str]:
+    wild = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*"}
+    return re.compile(
+        "".join(wild.get(part, re.escape(part)) for part in re.split(r"(\*\*/|\*\*|\*)", glob))
+    )
+
+
+def _size_problems(name: str, text: str, max_lines: int | None = None) -> list[str]:
+    problems = []
+    if max_lines and len(text.splitlines()) >= max_lines:
+        problems.append(f"{name}: {max_lines} lines or more")
+    if len(text) >= GUIDANCE_MAX_CHARS:
+        problems.append(f"{name}: {GUIDANCE_MAX_CHARS} characters or more")
+    return problems
+
+
+def _rule_file_problems(name: str, text: str, tracked: list[str]) -> list[str]:
+    """Return why a rule file would load nowhere, everywhere or in part."""
+    problems = _size_problems(name, text)
+    frontmatter = re.match(r'---\npaths:\n((?:  - "[^"\n]+"\n)+)---\n', text)
+    if not frontmatter:
+        return [*problems, f'{name}: does not open with ---, paths:, lines of   - "glob", ---']
+    for glob in re.findall(r'"([^"]+)"', frontmatter[1]):
+        if "[" in glob:
+            problems.append(f"{name}: {glob} reads its brackets as a character class")
+            continue
+        for one in _expand(glob):
+            if not one.strip("*/"):
+                problems.append(f"{name}: {one} matches every file")
+            elif not any(map(_glob_regex(one).fullmatch, tracked)):
+                problems.append(f"{name}: {one} matches no file")
+    return problems
+
+
+def guidance_problems(root: Path) -> list[str]:
+    """Return what is wrong with the repo's ``CLAUDE.md`` and ``.claude/rules/`` files.
+
+    A rule file opens with frontmatter that holds ``paths`` alone, one double-quoted glob a line:
+    any other shape can parse to no paths, which loads the file in every session.
+    """
+    listed = subprocess.run(
+        ["git", "ls-files", "-z"], cwd=root, capture_output=True, text=True, check=True
+    ).stdout.split("\0")[:-1]
+    tracked = [name for name in listed if (root / name).exists()]
+    texts = {
+        name: (root / name).read_text(encoding="utf-8")
+        for name in tracked
+        if name.endswith(".md") and (root / name).is_file()
+    }
+    cores = [name for name in texts if Path(name).name == "CLAUDE.md"]
+    if not cores:
+        return ["no CLAUDE.md"]
+    problems = [
+        f"{name}: a link, whose files this check does not read"
+        for name in tracked
+        if ".claude/rules/" in f"/{name}" and (root / name).is_symlink()
+    ]
+    for name in cores:
+        problems += _size_problems(name, texts[name], GUIDANCE_MAX_LINES)
+        # An import loads whole with the file that names it
+        prose = re.sub(r"```.*?```|`[^`\n]*`", "", texts[name], flags=re.DOTALL)
+        problems += [
+            f"{name}: imports {path}, which loads with it"
+            for path in re.findall(r"(?:^|\s)@([\w./~-]*[./][\w./~-]+)", prose)
+        ]
+    core = "\n".join(re.sub(r"```.*?```", "", texts[name], flags=re.DOTALL) for name in cores)
+    rules = [name for name in texts if "/.claude/rules/" in f"/{name}"]
+    short = {name: name.split(".claude/rules/", 1)[1] for name in rules}
+    for name in rules:
+        if f"| `{short[name]}`" not in core:
+            problems.append(f"{name}: not in CLAUDE.md's table")
+        problems += _rule_file_problems(name, texts[name], tracked)
+    if rules:
+        problems += [
+            f"CLAUDE.md's table names {row}, no file in .claude/rules/"
+            for row in re.findall(r"^\| `([\w./-]+\.md)`", core, flags=re.MULTILINE)
+            if row not in short.values()
+        ]
+    return problems
