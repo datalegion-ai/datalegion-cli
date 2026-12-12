@@ -1,4 +1,4 @@
-# Vendored from the shared test conventions, v0.4.193. Do not edit: re-copy it; the upgrade sweep diffs it.
+# Vendored from the shared test conventions, v0.4.195. Do not edit: re-copy it; the upgrade sweep diffs it.
 """The conventions every Data Legion repo holds, checked from a repo's tracked files.
 
 1. Every test can fail: it asserts, raises or expects a raise (``pytest.raises``/``warns``, a mock
@@ -9,6 +9,8 @@
 3. No two tests share a body (decorators included): the second name's behavior goes untested.
 4. ``CLAUDE.md`` loads in every session, so it stays short. Each file in ``.claude/rules/`` loads
    only with the files its ``paths`` name, and ``CLAUDE.md`` lists it, for work that opens none.
+5. Guidance (``CLAUDE.md``, rules, skills) holds nothing that goes out of date: it says where to
+   read a version, a status or a count, never the value (``goes_stale``).
 
 Standard library only, and nothing else from datalegion_shared imports this or is imported here:
 a consumer's standardization caches fingerprint every shared module its code imports, so this
@@ -29,6 +31,40 @@ NO_RAISE_SUFFIXES = ("_does_not_raise", "_do_not_raise")
 GUIDANCE_MAX_LINES = 200
 # Claude Code reads only the start of a longer file that loads on demand
 GUIDANCE_MAX_CHARS = 40_000
+
+YEAR = r"(?<![A-Za-z\d,.])20[2-4]\d(?!\d|,\d)"
+MONTH = (
+    "Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?"
+    "|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?"
+)
+STALE = {
+    "a date": re.compile(rf"{YEAR}|\b(?:{MONTH}) \d{{1,2}}\b"),
+    "a version": re.compile(r"(?<![\d.])v?\d+\.\d+\.\d+(?!\.?\d)|\bv\d+\.\d+"),
+    "a pull request number": re.compile(
+        r"(?<!&)#\d{2,5}\b|\b(?:PRs?|pull requests?) #?\d+", re.IGNORECASE
+    ),
+    "a word for now": re.compile(
+        r"\b(?:currently|presently|as of(?! the\b)|right now|at the moment(?! of\b)"
+        r"|(?<!most )recently|nowadays|these days)\b",
+        re.IGNORECASE,
+    ),
+}
+# Code, link targets and web addresses don't count
+SKIP = re.compile(r"(```|~~~).*?\1|(`+)[^`\n]+\2|\]\([^)]*\)|https?://\S+", re.DOTALL)
+# The date of a decision stays true, as a table row's first cell or in "(user, 2026-01-31)"; so does
+# a criterion of the accessibility standard
+LASTING = re.compile(
+    r"^\| *20\d\d-\d\d-\d\d *\||\(user, 20\d\d-\d\d-\d\d\)"
+    r"|\bWCAG(?: \d\.\d)?(?:(?:,|/| and| AA?)* ?\(?"
+    r"(?:1\.[1-4]|2\.[1-5]|3\.[1-3]|4\.1)\.\d{1,2}(?![\d.]\d)\)?)+",
+    re.MULTILINE,
+)
+# A measurement or a deadline may hold a date, in its own sentence only
+DATED = re.compile(
+    r"\b(?:measured|expires?|valid until|deadline)\b(?:(?!\.\s).)*", re.IGNORECASE | re.DOTALL
+)
+FRONT_MATTER = re.compile(r"\A---\n.*?\n---\n", re.DOTALL)
+BLOCK = re.compile(r"\n\s*\n|\n(?=\s*(?:[-*|]|\d+\.) )")
 
 
 def _tracked(root: Path, patterns: tuple[str, ...]) -> dict[str, ast.Module]:
@@ -223,8 +259,26 @@ def _rule_file_problems(name: str, text: str, tracked: list[str]) -> list[str]:
     return problems
 
 
+def goes_stale(text: str) -> list[str]:
+    """Return what in this text will be wrong one day.
+
+    A net, not proof: no pattern sees "we have 25" or "not built yet". Text in backticks doesn't
+    count, which is also how a version or year that never changes ("TLS 1.2") gets through.
+    """
+    found = []
+    for block in BLOCK.split(LASTING.sub("|", SKIP.sub("", FRONT_MATTER.sub("", text)))):
+        kept = DATED.sub(lambda m: STALE["a date"].sub("", m[0]), block)
+        found += [
+            f"{name} that will go out of date: {line.strip()[:60]}"
+            for line in kept.splitlines()
+            for name, pattern in STALE.items()
+            if pattern.search(line)
+        ]
+    return found
+
+
 def guidance_problems(root: Path) -> list[str]:
-    """Return what is wrong with the repo's ``CLAUDE.md`` and ``.claude/rules/`` files.
+    """Return what is wrong with the repo's ``CLAUDE.md``, ``.claude/rules/`` and skills.
 
     A rule file opens with frontmatter that holds ``paths`` alone, one double-quoted glob a line:
     any other shape can parse to no paths, which loads the file in every session.
@@ -261,6 +315,9 @@ def guidance_problems(root: Path) -> list[str]:
         if f"| `{short[name]}`" not in core:
             problems.append(f"{name}: not in CLAUDE.md's table")
         problems += _rule_file_problems(name, texts[name], tracked)
+    for name in texts:
+        if Path(name).name == "CLAUDE.md" or re.search(r"(^|/)\.claude/(rules|skills)/", name):
+            problems += [f"{name}: {one}" for one in goes_stale(texts[name])]
     if rules:
         problems += [
             f"CLAUDE.md's table names {row}, no file in .claude/rules/"
