@@ -28,14 +28,14 @@ ignore = [
     "N818", # not every exception is an error
     "PLE1205", # misreads loguru's {}
     "PT018", # one assert may hold two conditions
-    "C408", "PERF401", "PERF403", "RET504", "SIM102", "SIM103", "SIM108", # reshape code that already works
+    "C408", "PERF203", "PERF401", "PERF403", "RET504", "SIM102", "SIM103", "SIM108", # reshape code that already works
     "SIM905", # a word list reads better as "a b c".split() than one word a line
 ]
 
 [lint.per-file-ignores]
-"**/{tests,test}/**" = ["D", "DTZ", "PLE2502", "T20"]
-"**/{conftest,test_*}.py" = ["D", "DTZ", "PLE2502", "T20"]
-"**/{scripts,skills}/**" = ["T20"]
+"**/{tests,test}/**" = ["D", "DTZ", "N803", "PLE2502", "T20"]
+"**/{conftest,test_*}.py" = ["D", "DTZ", "N803", "PLE2502", "T20"]
+"**/{scripts,skills}/**" = ["SIM115", "T20"] # run once and exit
 "lint.py" = ["T20"]
 # Copied exactly from their source repos, so their long first lines stay
 "**/{_conventions,check_workflow_names}.py" = ["W505"]
