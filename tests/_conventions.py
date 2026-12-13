@@ -1,4 +1,4 @@
-# Vendored from the shared test conventions, v0.4.198. Do not edit: re-copy it; the upgrade sweep diffs it.
+# Vendored from the shared test conventions, v0.4.199. Do not edit: re-copy it; the upgrade sweep diffs it.
 """The conventions every Data Legion repo holds, checked from a repo's tracked files.
 
 1. Every test can fail: it asserts, raises or expects a raise (``pytest.raises``/``warns``, a mock
@@ -18,6 +18,7 @@
 9. Every repo runs the same security checks through ``_security.py`` (``security_setup_problems``).
 10. Every Python repo lints the same way (``lint_setup_problems``): the shared settings and lint
     runner, no shared rule overridden, and a hook and CI that run every checker.
+11. Every exception says why (``unexplained_exceptions``), on its line or in ``pyproject.toml``.
 
 Standard library only, and nothing else from datalegion_shared imports this or is imported here:
 a consumer's standardization caches fingerprint every shared module its code imports, so this
@@ -413,6 +414,60 @@ def signed_comments(root: Path) -> list[str]:
     return problems
 
 
+def _unexplained_settings(name: str, text: str) -> Iterator[str]:
+    """Yield each setting in ``pyproject.toml`` that makes an exception with no comment by it.
+
+    The comment is above it, with nothing but its neighbors between, or inside its list.
+    """
+    tool = tomllib.loads(text).get("tool", {})
+    lint = tool.get("ruff", {}).get("lint", {})
+    allowed = tool.get("ty", {}).get("analysis", {}).get("allowed-unresolved-imports")
+    keys = [
+        *(["extend-ignore"] if lint.get("extend-ignore") else []),
+        *(files for files, rules in lint.get("extend-per-file-ignores", {}).items() if rules),
+        *(["allowed-unresolved-imports"] if allowed else []),
+    ]
+    lines = text.splitlines()
+    # What is left of a line once its strings are gone: a "#" there starts a comment
+    bare = [re.sub(r""""[^"]*"|'[^']*'""", "", line).strip() for line in lines]
+    for key in keys:
+        named = re.compile(rf"""\s*[\w.'" -]*(?<![\w-]){re.escape(key)}["']?\s*=""")
+        first = next((i for i, line in enumerate(lines) if named.match(line)), 0)
+        last = next(
+            (i for i in range(first, len(bare)) if bare[i].split("#")[0].rstrip().endswith("]")),
+            first,
+        )
+        above = first
+        while above and bare[above - 1] and not bare[above - 1].startswith(("[", "#")):
+            above -= 1
+        over = above > 0 and bare[above - 1].startswith("#")
+        if not over and not any("#" in line for line in bare[first : last + 1]):
+            yield f"{name}: {key}: no comment says why"
+
+
+def unexplained_exceptions(root: Path) -> list[str]:
+    """Return each Python exception to a rule that gives no reason, or that another tool reads."""
+    problems = []
+    for name in _names(root, "*.py"):
+        text = (root / name).read_text(encoding="utf-8")
+        if not (EXCEPTION.search(text) or OTHER_EXCEPTION.search(text)):
+            continue
+        for token in tokenize.generate_tokens(io.StringIO(text).readline):
+            if token.type != tokenize.COMMENT:
+                continue
+            at = f"{name}:{token.start[0]}"
+            comment = NO_REASON.sub("", token.string)
+            if OTHER_EXCEPTION.search(comment):
+                problems.append(f"{at}: write `# ty: ignore[<rule>]` and why")
+            elif EXCEPTION.search(comment) and not re.search(
+                r"[a-z]{2}", EXCEPTION.sub("", comment)
+            ):
+                problems.append(f"{at}: {token.string[:60]}: say why on the line")
+    for name in _names(root, "*pyproject.toml"):
+        problems += _unexplained_settings(name, (root / name).read_text(encoding="utf-8"))
+    return problems
+
+
 def broken_json(root: Path) -> list[str]:
     """Return each tracked ``.json`` file that does not parse, with why."""
     problems = []
@@ -437,8 +492,8 @@ def raw_api_keys(root: Path) -> list[str]:
 
 # The exact files a repo carries, by the name it keeps them under
 SHARED_SHA256 = {
-    "ruff-base.toml": "89e16fae72ac581e51f1d2e9a64e91ce8ac7bcaf8ed69c33d3b859f6a19c6f21",
-    "_lint.py": "f4f881714cd96741d8f8b24c709d6d795589276031be769adc908db615d5880e",
+    "ruff-base.toml": "23266547be7bbe03227bb77c14a9ecdcefea777f01bd8a4f0d3329a99ba052c7",
+    "_lint.py": "1d979baa5512a5f501dfa7afa8e65df1798d9a0bc543e6815540a5d7b9bfd704",
     "_security.py": "f1c411dbf6050388ddc5b24750b7e99f854d3803b67dbac2add12fc49e118c5c",
     "check_workflow_names.py": "4cc5114bbcffb67409ff5ea7468f031e3740b382e7ec26e4afeec38804c33d4a",
 }
@@ -468,6 +523,16 @@ ALLOWED = {
 }
 # One rule, "B008"; "D1" is the docstrings a private repo may leave out
 ONE_RULE = re.compile(r"[A-Z]+\d{3,}|D1")
+# An exception, its codes included, in every spelling ruff and ty obey
+EXCEPTION = re.compile(
+    r"#\s*(?:(?:(?:ruff|flake8)\s*:\s*)?(?i:noqa)(?:\s*:\s*[A-Z]+\d+(?:[,\s]+[A-Z]+\d+)*)?"
+    r"|ruff\s*:\s*(?:disable|file-ignore|ignore)\s*\[[^\]]*\]"
+    r"|ty\s*:\s*ignore(?:\s*\[[^\]]*\])?)"
+)
+# ty obeys another checker's comment, which nothing holds to a rule's name or a reason
+OTHER_EXCEPTION = re.compile(r"#\s*(?:type\s*:\s*ignore|(?:pyright|mypy)\s*:)")
+# Another tool's comment, or one named in passing, is no reason
+NO_REASON = re.compile(r"#\s*(?:fmt|isort|nosec|pragma)\b[^#]*|`[^`]*`")
 # A package people install can't ship a `lint` command, so it has scripts/lint.py
 LINT_COMMAND = re.compile(
     r"uv run (?:--[\w-]+ )*(?:lint|datalegion-shared-lint|python scripts/lint\.py)"
@@ -683,4 +748,4 @@ def lint_setup_problems(root: Path) -> list[str]:
         break
     else:
         problems.append(".github/workflows: no pull request runs lint")
-    return problems
+    return problems + unexplained_exceptions(root)

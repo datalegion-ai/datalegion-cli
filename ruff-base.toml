@@ -46,6 +46,9 @@ ignore = [
 # Copied exactly from their source repos, so their long first lines stay
 "**/{_conventions,check_workflow_names}.py" = ["W505"]
 
+# Names vulture should leave alone, one a line
+"**/vulture_whitelist.py" = ["B018", "F821"]
+
 [lint.pep8-naming]
 # pyspark's functions and types, and method names other libraries call
 extend-ignore-names = ["F", "T", "visit_*", "do_GET", "do_POST"]
