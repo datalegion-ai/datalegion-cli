@@ -92,6 +92,7 @@ class TestRun:
             await _run(["echo", "hello"])
 
         exec_.assert_awaited_once()
+        assert exec_.await_args is not None
         assert exec_.await_args.args == ("echo", "hello")
         assert exec_.await_args.kwargs["cwd"] is None
         mock_proc.communicate.assert_awaited_once()

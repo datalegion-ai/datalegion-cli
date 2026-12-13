@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from typing import Any
 
 from rich.console import Console
@@ -16,7 +17,7 @@ _out = Console()  # stdout for data
 def emit_json(data: Any, *, pretty: bool = True) -> None:
     """Write JSON to stdout. This is the primary agent-friendly format."""
     indent = 2 if pretty else None
-    print(json.dumps(data, indent=indent, default=str))  # noqa: T201 the command's output
+    print(json.dumps(data, indent=indent, default=str))
 
 
 def emit_table(rows: list[dict[str, Any]], *, columns: list[str] | None = None) -> None:
@@ -41,7 +42,7 @@ def emit_error(
         err: dict[str, Any] = {"ok": False, "error": code, "message": message}
         if details:
             err["details"] = details
-        print(json.dumps(err, default=str))  # noqa: T201 the command's output
+        print(json.dumps(err, default=str), file=sys.stdout)
     else:
         # API text is data, not markup: "[/x]" in a message raised MarkupError.
         console.print(f"[bold red]Error:[/bold red] {escape(message)}")

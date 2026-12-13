@@ -228,7 +228,7 @@ class TestLoginCommand:
         result = runner.invoke(app, ["login", "--device", "semi;colon"])
         assert result.exit_code == 1
         assert json.loads(result.stdout)["error"] == "invalid_device"
-        flow.start_device_authorization.assert_not_awaited()
+        vars(flow)["start_device_authorization"].assert_not_awaited()
 
 
 def test_config_set_never_echoes_the_key(tmp_config):

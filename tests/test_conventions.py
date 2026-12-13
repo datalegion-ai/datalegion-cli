@@ -27,6 +27,14 @@ def test_no_two_tests_share_a_body() -> None:
     assert conventions.duplicate_test_bodies(REPO) == []
 
 
+def test_checks_are_set_up_as_in_every_repo() -> None:
+    assert conventions.lint_setup_problems(REPO) + conventions.security_setup_problems(REPO) == []
+
+
+def test_no_file_holds_one_of_our_api_keys() -> None:
+    assert conventions.raw_api_keys(REPO) == []
+
+
 def test_comments_are_unsigned_and_json_parses() -> None:
     assert conventions.signed_comments(REPO) + conventions.broken_json(REPO) == []
 
