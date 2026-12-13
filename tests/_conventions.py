@@ -1,4 +1,4 @@
-# Vendored from the shared test conventions, v0.4.197. Do not edit: re-copy it; the upgrade sweep diffs it.
+# Vendored from the shared test conventions, v0.4.198. Do not edit: re-copy it; the upgrade sweep diffs it.
 """The conventions every Data Legion repo holds, checked from a repo's tracked files.
 
 1. Every test can fail: it asserts, raises or expects a raise (``pytest.raises``/``warns``, a mock
@@ -439,7 +439,7 @@ def raw_api_keys(root: Path) -> list[str]:
 SHARED_SHA256 = {
     "ruff-base.toml": "89e16fae72ac581e51f1d2e9a64e91ce8ac7bcaf8ed69c33d3b859f6a19c6f21",
     "_lint.py": "f4f881714cd96741d8f8b24c709d6d795589276031be769adc908db615d5880e",
-    "_security.py": "c83f4e1a1129261fccbf635b82dcb7eef83503527879fce97ad65d80e7b80978",
+    "_security.py": "f1c411dbf6050388ddc5b24750b7e99f854d3803b67dbac2add12fc49e118c5c",
     "check_workflow_names.py": "4cc5114bbcffb67409ff5ea7468f031e3740b382e7ec26e4afeec38804c33d4a",
 }
 CHECKERS = {"mdformat", "ruff", "ty", "vulture"}
@@ -602,6 +602,26 @@ def security_setup_problems(root: Path) -> list[str]:
     ]
     if (root / ".trivyignore").exists():
         problems.append(".trivyignore: use .trivyignore.yaml, where each entry says why")
+    accepted = root / ".trivyignore.yaml"
+    if accepted.exists() and "\nvulnerabilities:" in "\n" + accepted.read_text(encoding="utf-8"):
+        problems.append(".trivyignore.yaml: an accepted package problem goes in osv-scanner.toml")
+    problems += [
+        f"{name}: only the one at the root is read" for name in _names(root, "*/osv-scanner.toml")
+    ]
+    ignored = root / "osv-scanner.toml"
+    if ignored.exists():
+        settings = tomllib.loads(ignored.read_text(encoding="utf-8"))
+        problems += [
+            f"osv-scanner.toml: {name} skips more than one known problem"
+            for name in sorted(set(settings) - {"IgnoredVulns"})
+        ]
+        problems += [
+            f"osv-scanner.toml: {entry.get('id')} needs a reason and an end date"
+            for entry in settings.get("IgnoredVulns", [])
+            if not (
+                entry.get("reason") and (entry.get("ignoreUntil") or entry.get("effectiveUntil"))
+            )
+        ]
     return problems
 
 
