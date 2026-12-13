@@ -120,7 +120,7 @@ You can override detection by setting `install_method` in config. For pip instal
 
 ### Person Enrichment
 
-The people in these examples are made up, so a live lookup finds nobody (and costs nothing). Start in the [sandbox](#sandbox), which answers any address with a sample record and uses no credits, then look up someone you know.
+The people in these examples are made up, so a live lookup will usually find nobody, and a miss costs nothing. Start in the [sandbox](#sandbox), which answers any address with a sample record and uses no credits, then look up someone you know.
 
 ```bash
 # A sample record, free
