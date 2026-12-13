@@ -155,14 +155,14 @@ async def report(
         str | None, typer.Option("--comment", help="Free-form description of the issue.")
     ] = None,
 ) -> None:
-    """Report a data issue on a person or company record (no credit cost).
+    r"""Report a data issue on a person or company record (no credit cost).
 
     Include at least one of --correct or --comment.
 
     Examples:
-        datalegion-cli utility report person --legion-id abc123 --issue-type outdated \\
+        datalegion-cli utility report person --legion-id abc123 --issue-type outdated \
             --issue-level field --field job_title --observed "CTO" --correct "CEO"
-        datalegion-cli utility report company --legion-id xyz789 --issue-type duplicate \\
+        datalegion-cli utility report company --legion-id xyz789 --issue-type duplicate \
             --comment "Same company as legion_id def456"
     """
     if kind not in ("person", "company"):

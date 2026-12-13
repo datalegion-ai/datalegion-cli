@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, patch
 
 import httpx
@@ -16,6 +17,9 @@ from datalegion_cli.update import (
     check_for_update,
     self_update,
 )
+
+if TYPE_CHECKING:
+    from contextlib import AbstractContextManager
 
 
 @pytest.mark.asyncio
@@ -88,6 +92,7 @@ class TestRun:
             await _run(["echo", "hello"])
 
         exec_.assert_awaited_once()
+        assert exec_.await_args is not None
         assert exec_.await_args.args == ("echo", "hello")
         assert exec_.await_args.kwargs["cwd"] is None
         mock_proc.communicate.assert_awaited_once()
@@ -162,7 +167,7 @@ class _Dist:
 
 
 class TestSourceCheckout:
-    def _with(self, direct_url: str | None) -> object:
+    def _with(self, direct_url: str | None) -> AbstractContextManager[object]:
         return patch("datalegion_cli.update.distribution", return_value=_Dist(direct_url))
 
     def test_editable_install_from_a_git_checkout(self, tmp_path):

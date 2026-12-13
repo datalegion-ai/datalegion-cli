@@ -180,7 +180,7 @@ async def _download_asset(url: str, dest_dir: str) -> Path:
         client.stream("GET", url) as resp,
     ):
         resp.raise_for_status()
-        with open(local_path, "wb") as f:
+        with open(local_path, "wb") as f:  # noqa: ASYNC230 nothing else runs meanwhile
             async for chunk in resp.aiter_bytes():
                 f.write(chunk)
     logger.info("Downloaded: {}", local_path)

@@ -93,7 +93,7 @@ class LegionClient:
         *,
         payload: dict[str, Any] | None = None,
         params: dict[str, Any] | None = None,
-    ) -> dict[str, Any] | list[Any]:
+    ) -> dict[str, Any]:
         """Call the API and return its JSON body, via /sandbox/ in sandbox mode where it exists.
 
         Raises:

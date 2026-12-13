@@ -5,17 +5,16 @@ Thank you for your interest in contributing to the Data Legion CLI.
 ## Getting Started
 
 1. Fork the repository
-2. Clone your fork and create a new branch
-3. Install dependencies: `uv sync`
-4. Make your changes
+1. Clone your fork and create a new branch
+1. Install dependencies: `uv sync`
+1. Make your changes
 
 ## Development
 
 ```bash
 uv sync                           # Install dependencies
 uv run lefthook install           # Arm the git hooks (pre-commit lint)
-uv run ruff check src/ tests/     # Lint
-uv run ruff format src/ tests/    # Format
+uv run python scripts/lint.py     # Lint, format and check types
 uv run pytest                     # Run tests (the live ones need DATALEGION_API_KEY)
 uv build                          # Build the package
 ```

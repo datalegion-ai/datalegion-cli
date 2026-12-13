@@ -33,7 +33,7 @@ def async_command(fn: Callable[..., Any]) -> Callable[..., Any]:
         return get_loop().run_until_complete(fn(*args, **kwargs))
 
     # Preserve the original signature so typer can inspect parameters.
-    wrapper.__signature__ = inspect.signature(fn, eval_str=True)  # type: ignore[attr-defined]
+    vars(wrapper)["__signature__"] = inspect.signature(fn, eval_str=True)
 
     # Resolve stringified annotations so typer sees real types.
     try:

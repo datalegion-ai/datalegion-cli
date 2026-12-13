@@ -1,4 +1,4 @@
-# Vendored from the shared test conventions, v0.4.195. Do not edit: re-copy it; the upgrade sweep diffs it.
+# Vendored from the shared test conventions, v0.4.197. Do not edit: re-copy it; the upgrade sweep diffs it.
 """The conventions every Data Legion repo holds, checked from a repo's tracked files.
 
 1. Every test can fail: it asserts, raises or expects a raise (``pytest.raises``/``warns``, a mock
@@ -11,6 +11,13 @@
    only with the files its ``paths`` name, and ``CLAUDE.md`` lists it, for work that opens none.
 5. Guidance (``CLAUDE.md``, rules, skills) holds nothing that goes out of date: it says where to
    read a version, a status or a count, never the value (``goes_stale``).
+6. A comment or docstring signs nothing with a person or a date (``signed_comments``): the rule goes
+   in guidance, the story in the pull request.
+7. Every ``.json`` file parses (``broken_json``): a broken migration otherwise fails when applied.
+8. No tracked file holds one of our API keys (``raw_api_keys``).
+9. Every repo runs the same security checks through ``_security.py`` (``security_setup_problems``).
+10. Every Python repo lints the same way (``lint_setup_problems``): the shared settings and lint
+    runner, no shared rule overridden, and a hook and CI that run every checker.
 
 Standard library only, and nothing else from datalegion_shared imports this or is imported here:
 a consumer's standardization caches fingerprint every shared module its code imports, so this
@@ -21,8 +28,14 @@ byte-identical copy of this file; the upgrade sweep diffs the copies against thi
 from __future__ import annotations
 
 import ast
+import hashlib
+import io
+import json
 import re
 import subprocess
+import tokenize
+import tomllib
+from collections.abc import Iterator
 from pathlib import Path
 
 TEST_FILES = ("*test_*.py", "*_test.py")
@@ -66,6 +79,27 @@ DATED = re.compile(
 FRONT_MATTER = re.compile(r"\A---\n.*?\n---\n", re.DOTALL)
 BLOCK = re.compile(r"\n\s*\n|\n(?=\s*(?:[-*|]|\d+\.) )")
 
+_DAY = r"20[2-4]\d-[01]\d(?:-[0-3]\d)?"
+# "(measured, 2026-01-31)", "(2026-01-31, the outage)", "user, 2026-01-31". Never a bare date:
+# nearly always an example, a law or a clock change
+SIGNED = re.compile(
+    rf"(?<!\w)\([^()]*[^\W\d][^()]*[,;] {_DAY}\)|(?<!\w)\({_DAY}[,;] [^\W\d][^()]*\)"
+    rf"|\b(?:user|review(?:er)?|measured|audited|decided|incident|outage),? (?:on |of )?\(?{_DAY}",
+    re.IGNORECASE,
+)
+QUOTED = re.compile(r"`[^`\n]*`|\"[^\"\n]*\"|(?<!\w)'[^'\n]*'(?!\w)|https?://\S+")
+COMMENTS = {
+    ("*.ts", "*.tsx", "*.mts", "*.js", "*.mjs"): re.compile(
+        r"/\*.*?\*/|(?<![:\w\"'`])//[^\n]*", re.DOTALL
+    ),
+    ("*.sh", "*.yml", "*.yaml", "*.toml", "*.tf"): re.compile(
+        r"(?:^|(?<=\s))#[^\n]*", re.MULTILINE
+    ),
+    ("*.sql",): re.compile(r"(?:^|(?<=\s))--\s[^\n]*", re.MULTILINE),
+}
+# These hold comments, so json can't read them
+JSON_WITH_COMMENTS = re.compile(r"(^|/)(tsconfig[^/]*|jsconfig|devcontainer|\.vscode/[^/]*)\.json$")
+
 
 def _tracked(root: Path, patterns: tuple[str, ...]) -> dict[str, ast.Module]:
     names = subprocess.run(
@@ -104,7 +138,9 @@ def _tests(tree: ast.Module) -> list[Test]:
     return found
 
 
-def _where(name: str, classes: tuple[ast.ClassDef, ...], fn: ast.AST) -> str:
+def _where(
+    name: str, classes: tuple[ast.ClassDef, ...], fn: ast.FunctionDef | ast.AsyncFunctionDef
+) -> str:
     """``file::Class::test``, so two same-named methods in two classes can be told apart."""
     return "::".join([name, *(cls.name for cls in classes), fn.name])
 
@@ -176,7 +212,7 @@ def swallowing_tests(root: Path, tests: tuple[str, ...] = TEST_FILES) -> list[st
     return found
 
 
-def _self_members_used(fn: ast.AST, cls: ast.ClassDef | None) -> list[ast.AST]:
+def _self_members_used(fn: ast.AST, cls: ast.ClassDef | None) -> list[ast.stmt]:
     """Return the definitions of the ``self.X`` members a method uses, from its own class."""
     if cls is None:
         return []
@@ -187,11 +223,12 @@ def _self_members_used(fn: ast.AST, cls: ast.ClassDef | None) -> list[ast.AST]:
     }
     members = []
     for node in cls.body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in used:
-            members.append(node)
-        elif isinstance(node, (ast.Assign, ast.AnnAssign)) and any(
-            isinstance(t, ast.Name) and t.id in used
-            for t in (node.targets if isinstance(node, ast.Assign) else [node.target])
+        if (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in used) or (
+            isinstance(node, (ast.Assign, ast.AnnAssign))
+            and any(
+                isinstance(t, ast.Name) and t.id in used
+                for t in (node.targets if isinstance(node, ast.Assign) else [node.target])
+            )
         ):
             members.append(node)
     return members
@@ -211,7 +248,9 @@ def duplicate_test_bodies(root: Path, tests: tuple[str, ...] = TEST_FILES) -> li
             if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
                 body = body[1:]
             used = _self_members_used(fn, classes[-1] if classes else None)
-            key = ast.dump(ast.Module(body=[*fn.decorator_list, *body, *used], type_ignores=[]))
+            key = ast.dump(
+                ast.Module(body=[*map(ast.Expr, fn.decorator_list), *body, *used], type_ignores=[])
+            )
             by_body.setdefault(key, []).append(_where(name, classes, fn))
     return [names for names in by_body.values() if len(names) > 1]
 
@@ -324,4 +363,304 @@ def guidance_problems(root: Path) -> list[str]:
             for row in re.findall(r"^\| `([\w./-]+\.md)`", core, flags=re.MULTILINE)
             if row not in short.values()
         ]
+    return problems
+
+
+def _names(root: Path, *patterns: str) -> list[str]:
+    listed = subprocess.run(
+        ["git", "ls-files", "-z", *patterns], cwd=root, capture_output=True, text=True, check=True
+    ).stdout.split("\0")[:-1]
+    return [name for name in listed if (root / name).is_file()]
+
+
+def _python_comments(text: str) -> Iterator[tuple[int, str]]:
+    for token in tokenize.generate_tokens(io.StringIO(text).readline):
+        if token.type == tokenize.COMMENT:
+            yield token.start[0], token.string
+    documented = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, documented) and (docstring := ast.get_docstring(node, clean=False)):
+            yield node.body[0].lineno, docstring
+
+
+def signed_comments(root: Path) -> list[str]:
+    """Return each comment or docstring line that names who asked or the day it was true.
+
+    A net, not proof. A date the reader needs, such as a law's, passes in backticks. Applied
+    migrations are left alone: they never change.
+    """
+    problems = []
+    for patterns, comment in {("*.py",): None, **COMMENTS}.items():
+        for name in _names(root, *patterns):
+            if "migrations/" in name:
+                continue
+            try:
+                text = (root / name).read_text(encoding="utf-8")
+                comments = (
+                    [(text.count("\n", 0, m.start()) + 1, m[0]) for m in comment.finditer(text)]
+                    if comment
+                    else list(_python_comments(text))
+                )
+            except (SyntaxError, ValueError, tokenize.TokenError) as error:
+                problems.append(f"{name}: can't be read: {error}")
+                continue
+            problems += [
+                f"{name}:{first + offset}: {line.strip()[:100]}"
+                for first, comment_text in comments
+                for offset, line in enumerate(comment_text.splitlines())
+                if SIGNED.search(QUOTED.sub("", line))
+            ]
+    return problems
+
+
+def broken_json(root: Path) -> list[str]:
+    """Return each tracked ``.json`` file that does not parse, with why."""
+    problems = []
+    for name in _names(root, "*.json"):
+        if JSON_WITH_COMMENTS.search(name):
+            continue
+        try:
+            json.loads((root / name).read_text(encoding="utf-8"))
+        except ValueError as error:
+            problems.append(f"{name}: {error}")
+    return problems
+
+
+def raw_api_keys(root: Path) -> list[str]:
+    """Return each tracked file that holds one of our API keys: git history keeps it for good.
+
+    Trivy knows other companies' keys, not ours.
+    """
+    key = re.compile(rb"legion_[0-9a-f]{64}")
+    return [name for name in _names(root) if key.search((root / name).read_bytes())]
+
+
+# The exact files a repo carries, by the name it keeps them under
+SHARED_SHA256 = {
+    "ruff-base.toml": "89e16fae72ac581e51f1d2e9a64e91ce8ac7bcaf8ed69c33d3b859f6a19c6f21",
+    "_lint.py": "f4f881714cd96741d8f8b24c709d6d795589276031be769adc908db615d5880e",
+    "_security.py": "c83f4e1a1129261fccbf635b82dcb7eef83503527879fce97ad65d80e7b80978",
+    "check_workflow_names.py": "4cc5114bbcffb67409ff5ea7468f031e3740b382e7ec26e4afeec38804c33d4a",
+}
+CHECKERS = {"mdformat", "ruff", "ty", "vulture"}
+# All a repo may set in [tool.ruff], [tool.ty] and [tool.vulture]: anything else replaces or undoes
+# what the shared settings say
+ALLOWED = {
+    "ruff": {
+        "extend",
+        "extend-exclude",
+        "src",
+        "target-version",
+        "lint.allowed-confusables",
+        "lint.extend-ignore",
+        "lint.extend-per-file-ignores",
+        "lint.extend-select",
+        "lint.isort.known-first-party",
+        "lint.isort.known-third-party",
+    },
+    "ty": {
+        "analysis.allowed-unresolved-imports",
+        "environment.extra-paths",
+        "environment.python-version",
+        "src.exclude",
+    },
+    "vulture": set(),
+}
+# One rule, "B008"; "D1" is the docstrings a private repo may leave out
+ONE_RULE = re.compile(r"[A-Z]+\d{3,}|D1")
+# A package people install can't ship a `lint` command, so it has scripts/lint.py
+LINT_COMMAND = re.compile(
+    r"uv run (?:--[\w-]+ )*(?:lint|datalegion-shared-lint|python scripts/lint\.py)"
+    r"(?=[\"']?\s*(?:$|&&))",
+    re.MULTILINE,
+)
+OTHER_TOOLS = re.compile(r"\b(bandit|gitleaks|osv-scanner|pip-audit|trivy-action|zizmor-action)\b")
+CANNOT_FAIL = re.compile(r"\|\| *true|continue-on-error: *true|\bif: *false\b")
+
+
+def _settings(table: dict, prefix: str = "") -> Iterator[str]:
+    for key, value in table.items():
+        # A table of file patterns is one setting
+        if isinstance(value, dict) and key != "extend-per-file-ignores":
+            yield from _settings(value, f"{prefix}{key}.")
+        else:
+            yield f"{prefix}{key}"
+
+
+def _uncommented(path: Path) -> str:
+    return re.sub(r"(?m)^\s*#.*\n?|\s#.*$", "", path.read_text(encoding="utf-8"))
+
+
+def _hidden(root: Path, name: str, tool: dict) -> list[str]:
+    """Return each setting that keeps a checker from a tracked Python file.
+
+    ruff leaves out a bare name at any depth. A wildcard is refused: it hides files nobody named.
+    """
+    folder = Path(name).parent.as_posix()
+    inside = "" if folder == "." else f"{folder}/"
+    tracked = [
+        one.removeprefix(inside)
+        for one in _names(root, "*.py")
+        if one.startswith(inside) and Path(one).name != "vulture_whitelist.py"
+    ]
+    patterns = {
+        "ruff": tool.get("ruff", {}).get("extend-exclude", []),
+        "ty": tool.get("ty", {}).get("src", {}).get("exclude", []),
+    }
+    return [
+        f"{name}: [tool.{checker}] leaves out {pattern}, which can hold Python we keep"
+        for checker, excluded in patterns.items()
+        for pattern in excluded
+        if "*" in pattern or any(f"/{pattern.strip('./')}/" in f"/{one}/" for one in tracked)
+    ]
+
+
+def _project_problems(name: str, tool: dict) -> list[str]:
+    """Return what one ``pyproject.toml`` sets that isn't a repo's to set."""
+    problems = [
+        f"{name}: [tool.{checker}] sets {setting}, which the shared settings own"
+        for checker, allowed in ALLOWED.items()
+        for setting in _settings(tool.get(checker, {}))
+        if setting not in allowed
+    ]
+    ruff = tool.get("ruff", {})
+    root = name == "pyproject.toml"
+    parent = "ruff-base.toml" if root else "../" * name.count("/") + "pyproject.toml"
+    if (root or ruff) and ruff.get("extend") != parent:
+        problems.append(f"{name}: [tool.ruff] doesn't extend {parent}")
+    lint = ruff.get("lint", {})
+    problems += [
+        f"{name}: [tool.ruff] ignores {rule}, a whole family; name each rule"
+        for rule in lint.get("extend-ignore", [])
+        if not ONE_RULE.fullmatch(rule)
+    ]
+    problems += [
+        f"{name}: [tool.ruff] ignores {', '.join(rules)} in {files}; name the rules and the files"
+        for files, rules in lint.get("extend-per-file-ignores", {}).items()
+        if "ALL" in rules or not files.removesuffix(".py").strip("*/")
+    ]
+    return problems
+
+
+def _copy_problems(root: Path, name: str, *, needed: bool = True) -> list[str]:
+    copies = _names(root, name, f"*/{name}")
+    if needed and not copies:
+        return [f"{name}: missing; copy it from datalegion-shared"]
+    return [
+        f"{copy}: not the shared file; re-copy it from datalegion-shared"
+        for copy in copies
+        if hashlib.sha256((root / copy).read_bytes()).hexdigest() != SHARED_SHA256[name]
+    ]
+
+
+def _pull_request_steps(root: Path) -> Iterator[tuple[str, str, list[str]]]:
+    """Yield each workflow a pull request runs: its name, its text, its steps; comments left out."""
+    for name in _names(root, ".github/workflows/*.yml", ".github/workflows/*.yaml"):
+        text = _uncommented(root / name)
+        if re.search(r"(?m)^  pull_request:|^on: .*\bpull_request\b", text):
+            yield name, text, re.split(r"(?m)^ +- (?=name:|run:|uses:)", text)
+
+
+def security_setup_problems(root: Path) -> list[str]:
+    """Return how this repo's security checks differ from every other repo's."""
+    # datalegion-shared runs the source itself
+    source = _names(root, "src/datalegion_shared/scripts/security.py")
+    problems = _copy_problems(root, "_security.py", needed=not source)
+    problems += _copy_problems(root, "check_workflow_names.py")
+    workflows = list(_pull_request_steps(root))
+    for check in ("scan", "workflows", "audit"):
+        command = re.compile(rf"python3 [\w./-]*security\.py {check}[\"']?\s*$", re.MULTILINE)
+        steps = [
+            (name, step) for name, _, steps in workflows for step in steps if command.search(step)
+        ]
+        if not steps:
+            problems.append(f".github/workflows: no pull request runs _security.py {check}")
+        for name, step in steps:
+            if CANNOT_FAIL.search(step):
+                problems.append(f"{name}: _security.py {check} runs, but can't fail")
+            if "TRIVY_" in step:
+                problems.append(f"{name}: a TRIVY_ setting changes what _security.py {check} does")
+            if check == "audit" and "GH_TOKEN:" not in step:
+                problems.append(f"{name}: _security.py audit needs GH_TOKEN for its online checks")
+    for name, text, _ in workflows:
+        if re.search(r"security\.py", text) and re.search(r"(?m)^    paths(?:-ignore)?:", text):
+            problems.append(f"{name}: the security checks skip some pull requests (paths)")
+    for name in _names(root, ".github/workflows/*.yml", ".github/workflows/*.yaml"):
+        text = _uncommented(root / name)
+        problems += [
+            f"{name}: runs {tool}, whose job _security.py does"
+            for tool in sorted(set(OTHER_TOOLS.findall(text)))
+        ]
+        problems += [
+            f"{name}: {command.strip()} takes a lock that no longer matches; add --locked"
+            for command in re.findall(r"uv sync\b[^\n#|&]*", re.sub(r"name: .*", "", text))
+            if "--locked" not in command
+        ]
+    problems += [
+        f"{name}: changes what a security check does for the whole repo"
+        for name in _names(root, "*.shellcheckrc", "trivy.yaml", "trivy-secret.yaml")
+    ]
+    if (root / ".trivyignore").exists():
+        problems.append(".trivyignore: use .trivyignore.yaml, where each entry says why")
+    return problems
+
+
+def lint_setup_problems(root: Path) -> list[str]:
+    """Return how this repo's lint differs from every other Python repo's.
+
+    For a repo with a ``pyproject.toml`` at its root.
+    """
+    core = root / "pyproject.toml"
+    if not core.exists():
+        return ["no pyproject.toml at the root, where a Python repo sets up lint"]
+    project = tomllib.loads(core.read_text(encoding="utf-8"))
+    listed = [
+        *project.get("project", {}).get("dependencies", []),
+        *(one for group in project.get("dependency-groups", {}).values() for one in group),
+    ]
+    packages = {re.split(r"[^\w-]", one)[0] for one in listed if isinstance(one, str)}
+    packages.add(project.get("project", {}).get("name", ""))
+    # A workspace member's dependencies are installed with the root's
+    for member in project.get("tool", {}).get("uv", {}).get("workspace", {}).get("members", []):
+        for path in root.glob(f"{member}/pyproject.toml"):
+            nested = tomllib.loads(path.read_text(encoding="utf-8")).get("project", {})
+            packages |= {re.split(r"[^\w-]", one)[0] for one in nested.get("dependencies", [])}
+    problems = [
+        f"pyproject.toml: {checker} isn't a dev dependency, so lint can't run it"
+        for checker in sorted(CHECKERS - packages)
+    ]
+    if not project.get("tool", {}).get("ty"):
+        problems.append("pyproject.toml: no [tool.ty], so types go unchecked")
+    for name in ("ruff-base.toml", "_lint.py"):
+        needed = name != "_lint.py" or "datalegion-shared" not in packages
+        problems += _copy_problems(root, name, needed=needed)
+    for name in _names(root, "*pyproject.toml"):
+        tool = tomllib.loads((root / name).read_text(encoding="utf-8")).get("tool", {})
+        problems += _project_problems(name, tool) + _hidden(root, name, tool)
+    problems += [
+        f"{name}: the checker reads this instead of pyproject.toml"
+        for name in _names(root, "*ruff.toml", "*ty.toml")
+        if Path(name).name in {"ruff.toml", ".ruff.toml", "ty.toml"}
+    ]
+    runners = [name for name in _names(root, "*.py") if Path(name).name.startswith("lint")]
+    if not any(re.search(r"(?<!def )\brun_lint\(", _uncommented(root / one)) for one in runners):
+        problems.append("lint.py: doesn't call the shared run_lint")
+    hook = root / "lefthook.yml"
+    commands = _uncommented(hook) if hook.exists() else ""
+    if not LINT_COMMAND.search(commands) or "stage_fixed: true" not in commands:
+        problems.append("lefthook.yml: the commit hook doesn't run lint and keep its fixes")
+    for name, text, steps in _pull_request_steps(root):
+        at = [i for i, step in enumerate(steps) if LINT_COMMAND.search(step)]
+        if not at:
+            continue
+        if re.search(r"(?m)^    paths(?:-ignore)?:", text):
+            problems.append(f"{name}: lint skips some pull requests (paths)")
+        compares = [step for step in steps[at[0] :] if "git diff --exit-code" in step]
+        if not compares:
+            problems.append(f"{name}: doesn't fail on a file lint changed")
+        if any(CANNOT_FAIL.search(step) for step in (steps[at[0]], *compares)):
+            problems.append(f"{name}: lint runs, but can't fail")
+        break
+    else:
+        problems.append(".github/workflows: no pull request runs lint")
     return problems
