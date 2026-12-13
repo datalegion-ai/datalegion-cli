@@ -69,10 +69,6 @@ def run_lint(
 
     ty runs where ``pyproject.toml`` sets it up (``[tool.ty]``).
 
-    Docstrings are ruff's ``D`` rules, selected in each repo's ``pyproject.toml`` (Google
-    convention, tests exempt), so they fail lint with every other ruff rule. pydocstyle ran here
-    as a warning that never failed, and it cannot parse PEP 695 type parameters.
-
     Args:
         packages: The source directories vulture reads, e.g. ``"src/"``.
         vulture_whitelist: Pass the repo's ``vulture_whitelist.py`` to vulture.
