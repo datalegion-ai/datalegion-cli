@@ -7,7 +7,7 @@ Look up people and companies by email, phone, name, domain, LinkedIn, or ticker 
 ```bash
 pip install datalegion-cli
 datalegion-cli config set api_key legion_your_key_here
-datalegion-cli person enrich --email john@example.com
+datalegion-cli --sandbox person enrich --email john@example.com  # a sample record, free
 ```
 
 ## Features
@@ -120,7 +120,12 @@ You can override detection by setting `install_method` in config. For pip instal
 
 ### Person Enrichment
 
+The people in these examples are made up, so a live lookup finds nobody (and costs nothing). Start in the [sandbox](#sandbox), which answers any address with a sample record and uses no credits, then look up someone you know.
+
 ```bash
+# A sample record, free
+datalegion-cli --sandbox person enrich --email john@example.com
+
 # By email
 datalegion-cli person enrich --email john@example.com
 
@@ -171,12 +176,12 @@ datalegion-cli person search --filters '{"state_code": "OH"}' --limit 100 --curs
 datalegion-cli person discover "software engineers in San Francisco who know Rust" --limit 10
 ```
 
-For the next page, pass the last page's `next_cursor` with `--cursor` and the same query: it reruns the same search. Company discover takes it too.
+For the next page, pass the last page's `next_cursor` with `--cursor` and the same query: it reruns the same search. Company discover takes it too. Each record returned costs a credit, so this stops after 10 pages (1,000 records).
 
 ```bash
 query="software engineers in San Francisco who know Rust"
 cursor=""
-while :; do
+for _ in $(seq 10); do
   # A failed page (a 429, 402 or 403) prints its error and stops the loop
   page=$(datalegion-cli person discover "$query" --limit 100 ${cursor:+--cursor} ${cursor:+"$cursor"}) || { printf '%s\n' "$page" >&2; break; }
   printf '%s\n' "$page" | jq -r '.matches[].person.legion_id'
@@ -221,7 +226,7 @@ datalegion-cli company discover "fintech startups in New York with under 50 empl
 datalegion-cli utility clean '{"email": "John.Doe+tag@gmail.com", "phone": "(555) 123-4567"}'
 
 # Hash an email for privacy-preserving lookups
-datalegion-cli utility hash john@example.com
+datalegion-cli utility hash John.Doe+tag@gmail.com
 
 # Validate fields before enrichment
 datalegion-cli utility validate --email "test@example.com" --phone "+15551234567"
