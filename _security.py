@@ -23,6 +23,7 @@ from pathlib import Path
 GITHUB = "https://github.com"
 # Where each release is, up to the part that names the machine
 RELEASES = {
+    "osv-scanner": f"{GITHUB}/google/osv-scanner/releases/download/v2.7.1/osv-scanner_",
     "trivy": f"{GITHUB}/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_",
     "actionlint": f"{GITHUB}/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_",
     "shellcheck": f"{GITHUB}/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.",
@@ -30,6 +31,20 @@ RELEASES = {
 }
 # Per machine: the file for it and its SHA-256
 TOOLS = {
+    "osv-scanner": {
+        "linux-x86_64": (
+            "linux_amd64",
+            "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8",
+        ),
+        "linux-arm64": (
+            "linux_arm64",
+            "983d22fbad9724514e3fcc6acc83b5fa64c5ffa6b0d9f510028f22c1b223ff81",
+        ),
+        "darwin-arm64": (
+            "darwin_arm64",
+            "b22c02877a811c8f78956e8643efa554932b7378f590d13f8e97d4e9448a29f3",
+        ),
+    },
     "trivy": {
         "linux-x86_64": (
             "Linux-64bit.tar.gz",
@@ -87,6 +102,7 @@ TOOLS = {
         ),
     },
 }
+LOCKS = ("*uv.lock", "*bun.lock", "*package-lock.json", "*Cargo.lock", "*requirements.txt")
 # Trivy skips these by default, and a key in a test or a README is as public as any other
 EVERY_FILE = "disable-allow-rules: [examples, locale-dir, markdown, tests, vendor]\n"
 
@@ -114,11 +130,14 @@ def tool(name: str) -> Path:
         found = hashlib.sha256(archive.read_bytes()).hexdigest()
         if found != sha:
             sys.exit(f"{name}: the download's checksum is {found}, not {sha}")
-        with tarfile.open(archive) as packed:
-            member = next(m for m in packed if m.isfile() and Path(m.name).name == name)
-            content = packed.extractfile(member)
-            unpacked = Path(folder) / name
-            unpacked.write_bytes(content.read() if content else b"")
+        unpacked = Path(folder) / name
+        if file.endswith(".tar.gz"):
+            with tarfile.open(archive) as packed:
+                member = next(m for m in packed if m.isfile() and Path(m.name).name == name)
+                content = packed.extractfile(member)
+                unpacked.write_bytes(content.read() if content else b"")
+        else:
+            archive.replace(unpacked)
         unpacked.chmod(0o755)
         # One step, so two runs at once never read half a program
         unpacked.replace(program)
@@ -140,8 +159,29 @@ def tracked(*patterns: str) -> list[str]:
     return [name for name in listed.stdout.split("\0") if name and Path(name).is_file()]
 
 
+def packages() -> bool:
+    """Look up every locked package, development ones too, for known problems."""
+    locks = tracked(*LOCKS)
+    if not locks:
+        return True
+    with tempfile.TemporaryDirectory() as folder:
+        # Named outright, so a file beside a nested lock can't skip anything
+        ignored = Path("osv-scanner.toml")
+        if not ignored.exists():
+            ignored = Path(folder) / "none.toml"
+            ignored.touch()
+        return run(
+            tool("osv-scanner"),
+            "scan",
+            "source",
+            f"--config={ignored}",
+            *(f"--lockfile={lock}" for lock in locks),
+        )
+
+
 def scan() -> bool:
     """Look for leaked keys, packages with known problems, and unsafe Docker or Terraform."""
+    passed = packages()
     with tempfile.TemporaryDirectory() as folder:
         # What git holds, as it is on disk: never a virtual environment or a local .env
         for name in tracked():
@@ -156,19 +196,19 @@ def scan() -> bool:
         ignored = (
             ["--ignorefile", ".trivyignore.yaml"] if Path(".trivyignore.yaml").exists() else []
         )
-        return run(
+        clean = run(
             tool("trivy"),
             "fs",
             "--quiet",
-            "--scanners=vuln,secret,misconfig",
+            "--scanners=secret,misconfig",
             f"--config={nothing}",
             "--severity=UNKNOWN,MEDIUM,HIGH,CRITICAL",
-            "--include-dev-deps",
             "--exit-code=1",
             f"--secret-config={settings}",
             *ignored,
             Path(folder) / "repo",
         )
+    return clean and passed
 
 
 def workflows() -> bool:
