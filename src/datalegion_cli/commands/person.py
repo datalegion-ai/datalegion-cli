@@ -154,7 +154,7 @@ async def search(
 
     Examples:
         datalegion-cli person search --filters '{"job_title": "ceo", "company_domain": "acme.com"}' --limit 20
-        datalegion-cli person search "SELECT * FROM people WHERE city = 'san francisco'"
+        datalegion-cli person search "SELECT * FROM people WHERE skills ILIKE '%python%' AND company_size = '10001+'"
         datalegion-cli person search --es-query '{"term": {"company_name": "acme"}}' --limit 100
         datalegion-cli person search --filters '{"job_title": "ceo", "company_domain": "acme.com"}' --limit 100 --cursor <next_cursor>
     """
@@ -193,7 +193,7 @@ async def count(
 
     Examples:
         datalegion-cli person count --filters '{"job_title": "ceo", "company_domain": "acme.com"}'
-        datalegion-cli person count "SELECT * FROM people WHERE city = 'san francisco'"
+        datalegion-cli person count "SELECT * FROM people WHERE skills ILIKE '%python%' AND company_size = '10001+'"
     """
     client = LegionClient()
     try:

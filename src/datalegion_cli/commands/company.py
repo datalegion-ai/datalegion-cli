@@ -74,7 +74,7 @@ async def enrich(
     Examples:
         datalegion-cli company enrich --domain google.com
         datalegion-cli company enrich --name "Acme Corp" --industry "Software"
-        datalegion-cli company enrich --ticker AAPL --fields "name,industry,legion_employee_count"
+        datalegion-cli company enrich --ticker AAPL --fields "name,industry,size"
         echo '{"domain":"stripe.com"}' | datalegion-cli company enrich --stdin
     """
     if stdin:
@@ -123,7 +123,7 @@ async def search(
 
     Examples:
         datalegion-cli company search --filters '{"industry": "software development", "locations.city": "austin"}' --limit 20
-        datalegion-cli company search "SELECT * FROM companies WHERE industry ILIKE '%software%' AND legion_employee_count > 100"
+        datalegion-cli company search "SELECT * FROM companies WHERE industry ILIKE '%software%' AND size IN ('51-200', '201-500')"
         datalegion-cli company search --es-query '{"term": {"domain": "stripe.com"}}' --limit 100
         datalegion-cli company search --filters '{"industry": "software development", "locations.city": "austin"}' --limit 100 --cursor <next_cursor>
     """
@@ -162,7 +162,7 @@ async def count(
 
     Examples:
         datalegion-cli company count --filters '{"industry": "software development", "locations.city": "austin"}'
-        datalegion-cli company count "SELECT * FROM companies WHERE industry ILIKE '%software%' AND legion_employee_count > 100"
+        datalegion-cli company count "SELECT * FROM companies WHERE industry ILIKE '%software%' AND size IN ('51-200', '201-500')"
     """
     client = LegionClient()
     try:

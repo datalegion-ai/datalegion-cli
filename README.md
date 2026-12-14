@@ -209,7 +209,7 @@ datalegion-cli company enrich --name "Stripe" --industry "Financial Services"
 
 ```bash
 datalegion-cli company search --filters '{"industry": "software development", "locations.city": "austin", "locations.primary": true}'
-datalegion-cli company search --sql "SELECT * FROM companies WHERE industry ILIKE '%software%' AND legion_employee_count > 100"
+datalegion-cli company search --sql "SELECT * FROM companies WHERE industry ILIKE '%software%' AND size IN ('51-200', '201-500')"
 ```
 
 ### Company Discover (Beta)
