@@ -110,6 +110,7 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.x"
+          enable-cache: false
 
       - name: Set up Python
         run: uv python install 3.11
@@ -128,17 +129,20 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Publish to PyPI
-        if: steps.pypi-check.outputs.exists != 'true'
-        run: uv publish --trusted-publishing always
-
       # The GitHub release carries the same files (the CLI's `github` update method and the README install them).
+      # Kept before publishing, which leaves its signatures in dist/.
       - name: Keep the dist for the GitHub release
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
           path: dist/
           if-no-files-found: error
+
+      - name: Publish to PyPI
+        if: steps.pypi-check.outputs.exists != 'true'
+        # PyPI's own action signs each file, so anyone can trace it to this workflow and commit; uv
+        # publish uploads such attestations but makes none. PyPI trusts this workflow by its file name.
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
   update-homebrew:
     name: Update Homebrew tap
