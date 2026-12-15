@@ -582,3 +582,34 @@ class TestSearchLimitDefault:
             assert runner.invoke(app, args).exit_code == 0
             assert runner.invoke(app, [*args, "--limit", "25"]).exit_code == 0
         assert [p["limit"] for p in sent] == [1, 25]
+
+
+class TestReportStatus:
+    def test_shows_the_report(self, monkeypatch):
+        _mock_config(monkeypatch)
+        with _mock_client_request({"report_id": 7, "status": "received"}):
+            result = runner.invoke(app, ["utility", "report-status", "7"])
+        assert result.exit_code == 0
+        assert json.loads(result.stdout)["status"] == "received"
+
+    def test_another_teams_report_is_not_found(self, monkeypatch):
+        _mock_config(monkeypatch)
+        with _mock_client_request({"error": "not_found", "message": "Report not found"}, 404):
+            result = runner.invoke(app, ["utility", "report-status", "8"])
+        assert result.exit_code == 1
+
+    def test_a_report_id_is_a_number(self, monkeypatch):
+        _mock_config(monkeypatch)
+        assert runner.invoke(app, ["utility", "report-status", "seven"]).exit_code == 2
+
+    def test_it_asks_for_that_report(self, monkeypatch):
+        _mock_config(monkeypatch)
+        asked = []
+
+        async def request(self, method, endpoint, *, payload=None, params=None):
+            asked.append((method, endpoint))
+            return {"report_id": 7}
+
+        monkeypatch.setattr("datalegion_cli.client.LegionClient.request", request)
+        assert runner.invoke(app, ["utility", "report-status", "7"]).exit_code == 0
+        assert asked == [("GET", "/utility/report/7")]

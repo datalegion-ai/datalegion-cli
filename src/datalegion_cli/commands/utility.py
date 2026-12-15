@@ -186,3 +186,25 @@ async def report(
         raise typer.Exit(exit_code(e)) from e
     finally:
         await client.close()
+
+
+@app.command("report-status")
+@async_command
+async def report_status(
+    report_id: Annotated[int, typer.Argument(help="The report_id a report's answer gave.")],
+) -> None:
+    """Show a report your team submitted, with its status (no credit cost).
+
+    Another team's report is not found.
+
+    Examples:
+        datalegion-cli utility report-status 7
+    """
+    client = LegionClient()
+    try:
+        emit_json(await client.utility_report_status(report_id))
+    except APIError as e:
+        emit_error(e.message, code=e.error, details=e.details, as_json=True)
+        raise typer.Exit(exit_code(e)) from e
+    finally:
+        await client.close()

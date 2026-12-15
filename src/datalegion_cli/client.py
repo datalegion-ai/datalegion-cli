@@ -262,6 +262,10 @@ class LegionClient:
         """POST /utility/report/{kind} (``person`` or ``company``); the API's response."""
         return await self.request("POST", f"/utility/report/{kind}", payload=_strip(kwargs))
 
+    async def utility_report_status(self, report_id: int) -> dict[str, Any]:
+        """GET /utility/report/{report_id}: a report the team submitted, with its status."""
+        return await self.request("GET", f"/utility/report/{int(report_id)}")
+
     async def credits_balance(self) -> dict[str, Any]:
         """GET /credits: the team's balance per contract."""
         return await self.request("GET", "/credits")
