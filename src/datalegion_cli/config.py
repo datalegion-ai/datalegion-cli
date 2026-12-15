@@ -7,6 +7,7 @@ import getpass
 import hashlib
 import os
 import platform
+import sys
 import tomllib
 from pathlib import Path
 
@@ -24,6 +25,7 @@ _DEFAULTS: dict[str, object] = {
     "install_method": "",  # brew | github | git | pip
     "device_id": "",  # random name for this machine's login key (see login.new_device_id)
     "sandbox": False,  # sample records, no credits (see client.SANDBOX_PATHS)
+    "retries": 0,  # tries again after a 429, a 503 or a refused connection (see client._retry_wait)
 }
 
 _ENCRYPTED_FIELDS = {"api_key"}
@@ -82,6 +84,8 @@ def load_config() -> dict[str, object]:
         cfg["api_key"] = env_key
     if env_url := os.environ.get("LEGION_API_URL"):
         cfg["api_base_url"] = env_url
+    if env_retries := os.environ.get("LEGION_RETRIES"):
+        cfg["retries"] = env_retries
     if env_sandbox := os.environ.get("LEGION_SANDBOX"):
         cfg["sandbox"] = env_sandbox.strip().lower() in ("1", "true", "yes")
     return cfg
@@ -104,10 +108,11 @@ def get_api_key() -> str:
     # Trimmed: a key from a file or a paste with a trailing newline is otherwise refused by httpx.
     key = str(load_config().get("api_key", "")).strip()
     if not key:
-        raise SystemExit(
+        sys.stderr.write(
             "No API key configured. Run `datalegion-cli config set api_key <your-key>` "
-            "or set LEGION_API_KEY."
+            "or set LEGION_API_KEY.\n"
         )
+        raise SystemExit(3)  # client.EXIT_SIGN_IN
     return key
 
 
@@ -119,3 +124,14 @@ def get_base_url() -> str:
 def get_sandbox() -> bool:
     """Sandbox mode: the --sandbox flag, LEGION_SANDBOX, or `config set sandbox true`."""
     return load_config().get("sandbox") is True
+
+
+def get_retries() -> int:
+    """Times to try again after a 429, a 503 or a refused connection: 0 unless set."""
+    value = load_config().get("retries") or 0
+    if isinstance(value, bool):  # `config set` stores "1" as true
+        return int(value)
+    try:
+        return max(0, int(str(value)))
+    except ValueError:
+        return 0

@@ -2,13 +2,25 @@
 
 from __future__ import annotations
 
+import asyncio
+import time
 from typing import Any
 
 import httpx
 from loguru import logger
 
 from datalegion_cli import __version__
-from datalegion_cli.config import get_api_key, get_base_url, get_sandbox
+from datalegion_cli.config import get_api_key, get_base_url, get_retries, get_sandbox
+
+# Exit codes a script can act on; 1 is no match and everything else, 2 a wrong command
+EXIT_SIGN_IN = 3
+EXIT_CREDITS = 4
+EXIT_LIMIT = 5
+
+# Answers no credits were spent on: a rate limit, and the API not taking requests
+_RETRY_STATUSES = frozenset({429, 503})
+# Our limits can run by the month: a longer wait is no wait at all
+_LONGEST_WAIT = 60.0
 
 
 class APIError(Exception):
@@ -32,6 +44,44 @@ class APIError(Exception):
         if self.details:
             d["details"] = self.details
         return d
+
+
+def _unreached(exc: httpx.TransportError) -> APIError:
+    """No answer from the API, as the same error the commands report for any other."""
+    return APIError(0, "connection_error", f"Could not reach the API: {exc}")
+
+
+def exit_code(error: APIError) -> int:
+    """The exit code for an API error: sign-in, credits and limits each have one, the rest 1."""
+    return {401: EXIT_SIGN_IN, 402: EXIT_CREDITS, 429: EXIT_LIMIT}.get(error.status_code, 1)
+
+
+def _retry_wait(
+    attempt: int, retries: int, response: httpx.Response | None, deadline: float
+) -> float | None:
+    """Seconds to wait before trying again, or None when this answer is final.
+
+    ``response`` None is a refused connection: nothing reached the API. A 500, 502, 504 or a
+    timeout is never tried again, since the request may have been charged. A wait that would end
+    after ``deadline`` (``time.monotonic()``) is none.
+    """
+    if attempt >= retries:
+        return None
+    if response is not None and response.status_code not in _RETRY_STATUSES:
+        return None
+    asked = _seconds(response.headers.get("Retry-After")) if response is not None else None
+    wait = max(0.0, asked) if asked is not None else float(2**attempt)
+    if wait > _LONGEST_WAIT or time.monotonic() + wait > deadline:
+        return None
+    return wait
+
+
+def _seconds(value: str | None) -> float | None:
+    """A header's whole seconds; None when missing or not a number."""
+    try:
+        return float(int(value)) if value is not None else None
+    except ValueError:
+        return None
 
 
 # Endpoints the API mirrors under /sandbox/: sample records (Jane Sandbox, Sandbox Corp), no
@@ -62,6 +112,7 @@ class LegionClient:
         self._api_key = (api_key or "").strip() or get_api_key()
         self._timeout = timeout
         self._sandbox = get_sandbox()
+        self._retries = get_retries()
         self._client: httpx.AsyncClient | None = None
         self.last_credits_used: str | None = None
         self.last_credits_remaining: str | None = None
@@ -98,17 +149,38 @@ class LegionClient:
 
         Raises:
             APIError: the API answered 400 or above.
-            httpx.HTTPError: the request timed out or could not connect (raised unchanged).
+            APIError: also with status 0 and error ``timeout`` or ``connection_error`` when no
+                answer came, so every command reports it as JSON like any other error.
+
+        With ``retries`` set (``config set retries 2``, ``LEGION_RETRIES``), a 429, a 503 or a
+        refused connection is tried again, as ``_retry_wait`` says.
         """
         client = await self._get_client()
         if self._sandbox and endpoint in SANDBOX_PATHS:
             endpoint = f"/sandbox{endpoint}"
         logger.debug("{} {}", method.upper(), endpoint)
 
-        if method.upper() == "GET":
-            resp = await client.get(endpoint, params=params)
-        else:
-            resp = await client.post(endpoint, json=payload, params=params)
+        deadline = time.monotonic() + self._timeout
+        for attempt in range(self._retries + 1):
+            try:
+                if method.upper() == "GET":
+                    resp = await client.get(endpoint, params=params)
+                else:
+                    resp = await client.post(endpoint, json=payload, params=params)
+            except httpx.TimeoutException as exc:
+                raise APIError(0, "timeout", f"No answer within {self._timeout:g}s") from exc
+            except httpx.ConnectError as exc:
+                if (wait := _retry_wait(attempt, self._retries, None, deadline)) is None:
+                    raise _unreached(exc) from exc
+                logger.info("Connection refused; trying again in {}s", wait)
+                await asyncio.sleep(wait)
+                continue
+            except httpx.TransportError as exc:
+                raise _unreached(exc) from exc
+            if (wait := _retry_wait(attempt, self._retries, resp, deadline)) is None:
+                break
+            logger.info("API answered {}; trying again in {}s", resp.status_code, wait)
+            await asyncio.sleep(wait)
 
         if resp.status_code >= 400:
             logger.warning("API error {}: {}", resp.status_code, endpoint)
