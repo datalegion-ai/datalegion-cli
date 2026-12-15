@@ -146,7 +146,13 @@ def test_no_answer_is_json_and_exit_1(monkeypatch, tmp_config_dir) -> None:
     import json
 
     monkeypatch.setenv("LEGION_API_KEY", "legion_k")
-    monkeypatch.setenv("LEGION_API_URL", "http://127.0.0.1:9")
+    import socket
+
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    # Closed again: nothing listens there
+    monkeypatch.setenv("LEGION_API_URL", f"http://127.0.0.1:{port}")
     result = runner.invoke(app, ["credits", "balance"])
     assert result.exit_code == 1
     assert json.loads(result.stdout)["error"] == "connection_error"
