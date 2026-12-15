@@ -105,7 +105,7 @@ async def config(
             cfg[key] = False
         else:
             cfg[key] = value
-        save_config(cfg)
+        save_config(cfg, given=frozenset({key}))
         shown = _mask(str(cfg[key])) if key in _SECRET_KEYS else cfg[key]
         logger.info("Set {} = {}", key, shown)
         emit_json({"ok": True, "key": key, "value": shown})

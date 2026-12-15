@@ -269,3 +269,31 @@ def test_a_key_from_the_environment_is_never_saved(tmp_config_dir, monkeypatch):
     assert config._decrypt(raw["api_key"]) == "legion_saved"
     assert "retries" not in raw or raw["retries"] != "4"
     assert raw["sandbox"] is True
+
+
+def test_a_folder_without_hard_links_still_saves(tmp_config_dir, monkeypatch):
+    """exFAT, some network and synced drives refuse a hard link."""
+    from datalegion_cli import config
+
+    def refuse(*_args):
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(config.os, "link", refuse)
+    monkeypatch.delenv("LEGION_API_KEY", raising=False)
+    config.save_config({"api_key": "legion_kept"})
+    assert config.load_config()["api_key"] == "legion_kept"
+    assert config._secret_file().stat().st_mode & 0o777 == 0o600
+
+
+def test_config_set_saves_the_key_given_even_when_the_environment_has_it(
+    tmp_config_dir, monkeypatch
+):
+    from typer.testing import CliRunner
+
+    from datalegion_cli import config
+    from datalegion_cli.main import app
+
+    monkeypatch.setenv("LEGION_API_KEY", "legion_same")
+    assert CliRunner().invoke(app, ["config", "set", "api_key", "legion_same"]).exit_code == 0
+    monkeypatch.delenv("LEGION_API_KEY")
+    assert config.load_config()["api_key"] == "legion_same"

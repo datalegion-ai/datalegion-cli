@@ -85,9 +85,10 @@ def _secret_fernet(*, create: bool) -> Fernet | None:
             f.write(Fernet.generate_key())
         try:
             os.link(temp, path)
-        except FileExistsError:
-            # Another CLI linked its secret first, or the one there is damaged: a key sealed with
-            # a damaged secret can't be read anyway, so it alone is replaced
+        except OSError:
+            # Another CLI linked its secret first; or the one there is damaged (a key sealed with
+            # it can't be read anyway); or the folder has no hard links (exFAT, some network and
+            # synced drives). Only a secret that can't be read is replaced
             if _read_secret() is None:
                 os.replace(temp, path)
     finally:
@@ -172,8 +173,12 @@ def _from_environment() -> dict[str, object]:
     return found
 
 
-def save_config(cfg: dict[str, object]) -> None:
-    """Persist config to disk, encrypting sensitive fields."""
+def save_config(cfg: dict[str, object], *, given: frozenset[str] = frozenset()) -> None:
+    """Persist config to disk, encrypting sensitive fields.
+
+    A value the environment gave this run is not saved, unless its name is in ``given``: set on
+    purpose (``config set``), it is saved even when the environment holds the same value.
+    """
     _ensure_dir()
     to_write = dict(cfg)
     to_write.pop(_SEALED, None)
@@ -183,7 +188,7 @@ def save_config(cfg: dict[str, object]) -> None:
         with CONFIG_FILE.open("rb") as f:
             saved = _from_disk(tomllib.load(f))
     for name, value in _from_environment().items():
-        if to_write.get(name) == value:
+        if name not in given and to_write.get(name) == value:
             if name in saved:
                 to_write[name] = saved[name]
             else:
