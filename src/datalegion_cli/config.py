@@ -13,6 +13,7 @@ import hashlib
 import os
 import platform
 import sys
+import tempfile
 import tomllib
 from pathlib import Path
 
@@ -59,28 +60,50 @@ def _secret_file() -> Path:
     return CONFIG_DIR / "secret"
 
 
+def _read_secret() -> Fernet | None:
+    """The random secret beside the config; None when missing, empty or damaged."""
+    try:
+        return Fernet(_secret_file().read_bytes().strip())
+    except (OSError, ValueError):
+        return None
+
+
 def _secret_fernet(*, create: bool) -> Fernet | None:
-    """The random secret beside the config, made owner-only on first use when ``create``."""
+    """The random secret beside the config, made owner-only when ``create`` and none is usable.
+
+    Written whole to a file of its own, then linked into place, so another CLI saving at the
+    same moment reads either no secret or a complete one; the one linked first wins.
+    """
+    fernet = _read_secret()
+    if fernet or not create:
+        return fernet
+    _ensure_dir()
     path = _secret_file()
-    if not path.exists():
-        if not create:
-            return None
-        _ensure_dir()
-        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
+    fd, temp = tempfile.mkstemp(dir=CONFIG_DIR, prefix=".secret-")  # owner-only
+    try:
+        with os.fdopen(fd, "wb") as f:
             f.write(Fernet.generate_key())
-    return Fernet(path.read_bytes().strip())
+        try:
+            os.link(temp, path)
+        except FileExistsError:
+            # Another CLI linked its secret first, or the one there is damaged: a key sealed with
+            # a damaged secret can't be read anyway, so it alone is replaced
+            if _read_secret() is None:
+                os.replace(temp, path)
+    finally:
+        Path(temp).unlink(missing_ok=True)
+    return _read_secret()
 
 
-def _seal(value: str) -> str:
-    """Encrypt with the random secret, which no rename of the computer changes."""
+def _seal(value: str) -> str | None:
+    """Encrypt with the random secret, which no rename of the computer changes; None if unmade."""
     fernet = _secret_fernet(create=True)
-    assert fernet is not None
-    return fernet.encrypt(value.encode()).decode()
+    return fernet.encrypt(value.encode()).decode() if fernet else None
 
 
 def _unseal(token: str) -> str:
     """Decrypt a sealed value; empty when there is no secret or the token is not its."""
-    fernet = _secret_fernet(create=False)
+    fernet = _read_secret()
     try:
         return fernet.decrypt(token.encode()).decode() if fernet else ""
     except InvalidToken:
@@ -92,11 +115,13 @@ def _encrypt(value: str) -> str:
     return _get_fernet().encrypt(value.encode()).decode()
 
 
-def _decrypt(token: str) -> str:
+def _decrypt(token: str, *, quiet: bool = False) -> str:
     """Decrypt a token back to plaintext. Returns empty string on failure."""
     try:
         return _get_fernet().decrypt(token.encode()).decode()
     except (InvalidToken, Exception) as exc:
+        if quiet:
+            return ""
         logger.warning(
             "Failed to decrypt config value (re-set it with `datalegion-cli config set`): {}",
             exc,
@@ -114,21 +139,37 @@ def load_config() -> dict[str, object]:
     if CONFIG_FILE.exists():
         with CONFIG_FILE.open("rb") as f:
             raw = tomllib.load(f)
-        sealed = _unseal(str(raw.pop(_SEALED, "") or ""))
-        for field in _ENCRYPTED_FIELDS:
-            if raw.get(field):
-                raw[field] = sealed or _decrypt(str(raw[field]))
-        cfg.update(raw)
-    # Environment overrides, not encrypted
-    if env_key := os.environ.get("LEGION_API_KEY"):
-        cfg["api_key"] = env_key
-    if env_url := os.environ.get("LEGION_API_URL"):
-        cfg["api_base_url"] = env_url
-    if env_retries := os.environ.get("LEGION_RETRIES"):
-        cfg["retries"] = env_retries
-    if env_sandbox := os.environ.get("LEGION_SANDBOX"):
-        cfg["sandbox"] = env_sandbox.strip().lower() in ("1", "true", "yes")
+        cfg.update(_from_disk(raw))
+    cfg.update(_from_environment())
     return cfg
+
+
+def _from_disk(raw: dict[str, object]) -> dict[str, object]:
+    """The saved settings, the key decrypted.
+
+    The old form wins when both read and differ: only an older CLI writes it alone (a new key it
+    saved), and it leaves the sealed copy as it was. The sealed copy is read when the old form
+    can't be, as after the computer is renamed.
+    """
+    sealed = _unseal(str(raw.pop(_SEALED, "") or ""))
+    for field in _ENCRYPTED_FIELDS:
+        if raw.get(field):
+            raw[field] = _decrypt(str(raw[field]), quiet=bool(sealed)) or sealed
+    return raw
+
+
+def _from_environment() -> dict[str, object]:
+    """Settings the environment gives for this run, never saved."""
+    found: dict[str, object] = {}
+    if env_key := os.environ.get("LEGION_API_KEY"):
+        found["api_key"] = env_key
+    if env_url := os.environ.get("LEGION_API_URL"):
+        found["api_base_url"] = env_url
+    if env_retries := os.environ.get("LEGION_RETRIES"):
+        found["retries"] = env_retries
+    if env_sandbox := os.environ.get("LEGION_SANDBOX"):
+        found["sandbox"] = env_sandbox.strip().lower() in ("1", "true", "yes")
+    return found
 
 
 def save_config(cfg: dict[str, object]) -> None:
@@ -136,9 +177,22 @@ def save_config(cfg: dict[str, object]) -> None:
     _ensure_dir()
     to_write = dict(cfg)
     to_write.pop(_SEALED, None)
+    # A value the environment gave this run stays out; the saved one is kept
+    saved: dict[str, object] = {}
+    if CONFIG_FILE.exists():
+        with CONFIG_FILE.open("rb") as f:
+            saved = _from_disk(tomllib.load(f))
+    for name, value in _from_environment().items():
+        if to_write.get(name) == value:
+            if name in saved:
+                to_write[name] = saved[name]
+            else:
+                to_write.pop(name, None)
     for field in _ENCRYPTED_FIELDS:
         if to_write.get(field):
-            to_write[_SEALED] = _seal(str(to_write[field]))
+            sealed = _seal(str(to_write[field]))
+            if sealed:
+                to_write[_SEALED] = sealed
             to_write[field] = _encrypt(str(to_write[field]))
     with CONFIG_FILE.open("wb") as f:
         tomli_w.dump(to_write, f)

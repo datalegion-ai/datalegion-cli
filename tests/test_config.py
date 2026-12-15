@@ -206,3 +206,66 @@ def test_which_key_is_used(legion, saved, datalegion, used, tmp_config_dir, monk
     if saved:
         config.save_config({"api_key": saved})
     assert config.get_api_key() == used
+
+
+class TestTheSecretBesideTheKey:
+    def test_an_older_clis_new_key_wins(self, tmp_config_dir, monkeypatch):
+        """An older CLI saves only the old form and leaves the sealed copy as it was."""
+        import tomllib
+
+        import tomli_w
+
+        from datalegion_cli import config
+
+        monkeypatch.delenv("LEGION_API_KEY", raising=False)
+        config.save_config({"api_key": "legion_AAAA"})
+        raw = tomllib.loads(config.CONFIG_FILE.read_text())
+        raw["api_key"] = config._encrypt("legion_BBBB")
+        config.CONFIG_FILE.write_text(tomli_w.dumps(raw))
+        assert config.load_config()["api_key"] == "legion_BBBB"
+
+    @pytest.mark.parametrize("damage", [b"", b"not a key"])
+    def test_a_damaged_secret_reads_the_old_way_and_is_replaced(
+        self, damage, tmp_config_dir, monkeypatch
+    ):
+        from datalegion_cli import config
+
+        monkeypatch.delenv("LEGION_API_KEY", raising=False)
+        config.save_config({"api_key": "legion_kept"})
+        config._secret_file().write_bytes(damage)
+        assert config.load_config()["api_key"] == "legion_kept"
+        config.save_config({"api_key": "legion_kept"})
+        assert config._read_secret() is not None
+        monkeypatch.setattr(config.platform, "node", lambda: "renamed-laptop")
+        assert config.load_config()["api_key"] == "legion_kept"
+
+    def test_saves_at_once_agree_on_one_secret(self, tmp_config_dir):
+        from concurrent.futures import ThreadPoolExecutor
+
+        from datalegion_cli import config
+
+        with ThreadPoolExecutor(8) as pool:
+            made = list(pool.map(lambda _: config._secret_fernet(create=True), range(8)))
+        fernets = [f for f in made if f is not None]
+        assert len(fernets) == 8
+        sealed = fernets[0].encrypt(b"x")
+        assert all(f.decrypt(sealed) == b"x" for f in fernets)
+        assert [p.name for p in tmp_config_dir.iterdir() if p.name.startswith(".secret-")] == []
+
+
+def test_a_key_from_the_environment_is_never_saved(tmp_config_dir, monkeypatch):
+    import tomllib
+
+    from datalegion_cli import config
+
+    monkeypatch.delenv("LEGION_API_KEY", raising=False)
+    config.save_config({"api_key": "legion_saved"})
+    monkeypatch.setenv("LEGION_API_KEY", "legion_just_this_run")
+    monkeypatch.setenv("LEGION_RETRIES", "4")
+    cfg = config.load_config()
+    cfg["sandbox"] = True
+    config.save_config(cfg)
+    raw = tomllib.loads(config.CONFIG_FILE.read_text())
+    assert config._decrypt(raw["api_key"]) == "legion_saved"
+    assert "retries" not in raw or raw["retries"] != "4"
+    assert raw["sandbox"] is True

@@ -93,7 +93,7 @@ async def config(
         val = cfg.get(key)
         if val is None:
             raise typer.BadParameter(f"Unknown key: {key}")
-        emit_json({key: val})
+        emit_json({key: _mask(str(val)) if key in _SECRET_KEYS else val})
         return
 
     if action == "set":

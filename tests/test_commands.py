@@ -70,7 +70,8 @@ class TestConfigCommand:
         result = runner.invoke(app, ["config", "get", "api_key"])
         assert result.exit_code == 0
         data = json.loads(result.stdout)
-        assert data["api_key"] == "legion_testval123"
+        # Masked, as config list shows it: the whole key never goes to the screen
+        assert data["api_key"] == "legion_tes...l123"
 
     def test_config_list_masks_key(self, tmp_config_dir, monkeypatch):
         monkeypatch.delenv("LEGION_API_KEY", raising=False)
