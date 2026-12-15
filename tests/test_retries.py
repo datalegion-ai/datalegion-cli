@@ -51,7 +51,7 @@ def _client(monkeypatch, steps, retries: int, retry_after: str | None = None, ti
 @pytest.mark.parametrize("first", [429, 503, "refused"])
 async def test_off_by_default(first, monkeypatch, waits, tmp_config_dir) -> None:
     client, calls = _client(monkeypatch, [first, 200], retries=0)
-    with pytest.raises((APIError, httpx.ConnectError)):
+    with pytest.raises(APIError):
         await client.request("GET", "/credits/balance")
     assert (len(calls), waits) == (1, [])
 
@@ -130,6 +130,23 @@ async def test_a_connection_dropped_mid_request_is_final(monkeypatch, waits, tmp
     client._client = httpx.AsyncClient(
         base_url="https://test.api.local", transport=httpx.MockTransport(handler)
     )
-    with pytest.raises(httpx.RemoteProtocolError):
+    with pytest.raises(APIError) as caught:
         await client.request("GET", "/credits/balance")
-    assert (len(calls), waits) == (1, [])
+    assert (len(calls), waits, caught.value.error) == (1, [], "connection_error")
+
+
+async def test_a_negative_retry_after_waits_nothing(monkeypatch, waits, tmp_config_dir) -> None:
+    client, calls = _client(monkeypatch, [429, 200], retries=2, retry_after="-5")
+    await client.request("GET", "/credits/balance")
+    assert (len(calls), waits) == (2, [0.0])
+
+
+def test_no_answer_is_json_and_exit_1(monkeypatch, tmp_config_dir) -> None:
+    """A script reads the same JSON error shape whether the API answered or not."""
+    import json
+
+    monkeypatch.setenv("LEGION_API_KEY", "legion_k")
+    monkeypatch.setenv("LEGION_API_URL", "http://127.0.0.1:9")
+    result = runner.invoke(app, ["credits", "balance"])
+    assert result.exit_code == 1
+    assert json.loads(result.stdout)["error"] == "connection_error"
