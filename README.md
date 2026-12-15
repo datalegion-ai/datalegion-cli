@@ -237,6 +237,9 @@ datalegion-cli utility validate --email "test@example.com" --phone "+15551234567
 # Report a data issue on a record (no credit cost; include --correct or --comment)
 datalegion-cli utility report person --legion-id abc123 --issue-type outdated \
     --issue-level field --field job_title --observed "CTO" --correct "CEO"
+
+# A report's status, by the report_id its answer gave (only your team's reports)
+datalegion-cli utility report-status 7
 ```
 
 ### Credits
