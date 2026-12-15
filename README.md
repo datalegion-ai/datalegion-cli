@@ -73,7 +73,7 @@ datalegion-cli login --no-browser    # headless: prints the link to open on anot
 
 The key belongs to this machine, named with a random id (`cli-` plus 8 hex characters) that the CLI generates on first login and keeps in its config, so nothing about the machine (such as its hostname) is sent. Pass `--device <name>` for a readable label instead. Signing in again replaces it, and you can disconnect it from Connected Apps in the dashboard.
 
-Or set an API key yourself (stored encrypted on disk):
+Or set an API key yourself. It is stored encrypted in the config folder, owner-only, with a random secret kept beside it (`secret`), so renaming the computer doesn't lose it:
 
 ```bash
 datalegion-cli config set api_key legion_your_key_here
@@ -84,6 +84,8 @@ Or via environment variable (takes precedence over file config):
 ```bash
 export LEGION_API_KEY=legion_your_key_here
 ```
+
+Which key is used: `LEGION_API_KEY`, then the saved key, then `DATALEGION_API_KEY` (the SDKs' variable) last, so setting it for the SDKs never moves the CLI to another account.
 
 ### Other Config Options
 

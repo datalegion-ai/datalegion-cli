@@ -141,3 +141,68 @@ class TestAccessors:
         from datalegion_cli.config import get_base_url
 
         assert get_base_url() == "https://api.datalegion.ai"
+
+
+class TestTheKeySurvivesARename:
+    """Sealed with a random secret beside the config, not with the computer's name."""
+
+    def test_a_renamed_computer_keeps_its_key(self, tmp_config_dir, monkeypatch):
+        from datalegion_cli import config
+
+        monkeypatch.delenv("LEGION_API_KEY", raising=False)
+        config.save_config({"api_key": "legion_kept"})
+        monkeypatch.setattr(config.platform, "node", lambda: "renamed-laptop")
+        assert config.load_config()["api_key"] == "legion_kept"
+
+    def test_the_secret_is_owner_only_and_the_sealed_copy_is_never_shown(
+        self, tmp_config_dir, monkeypatch
+    ):
+        from datalegion_cli import config
+
+        monkeypatch.delenv("LEGION_API_KEY", raising=False)
+        config.save_config({"api_key": "legion_kept"})
+        assert config._secret_file().stat().st_mode & 0o777 == 0o600
+        assert "api_key_sealed" not in config.load_config()
+        assert "legion_kept" not in config.CONFIG_FILE.read_text()
+
+    def test_an_older_cli_still_reads_the_key(self, tmp_config_dir, monkeypatch):
+        """For one release the key is also written the old way."""
+        import tomllib
+
+        from datalegion_cli import config
+
+        config.save_config({"api_key": "legion_kept"})
+        raw = tomllib.loads(config.CONFIG_FILE.read_text())
+        assert config._decrypt(raw["api_key"]) == "legion_kept"
+
+    def test_a_config_from_before_still_reads(self, tmp_config_dir, monkeypatch):
+        """No secret yet and no sealed copy: the old way."""
+        import tomli_w
+
+        from datalegion_cli import config
+
+        monkeypatch.delenv("LEGION_API_KEY", raising=False)
+        config.CONFIG_FILE.write_text(tomli_w.dumps({"api_key": config._encrypt("legion_old")}))
+        assert config.load_config()["api_key"] == "legion_old"
+
+
+@pytest.mark.parametrize(
+    ("legion", "saved", "datalegion", "used"),
+    [
+        ("legion_a", "legion_b", "legion_c", "legion_a"),
+        (None, "legion_b", "legion_c", "legion_b"),
+        (None, None, "legion_c", "legion_c"),
+    ],
+)
+def test_which_key_is_used(legion, saved, datalegion, used, tmp_config_dir, monkeypatch):
+    """The SDKs' variable comes last: setting it never moves the CLI to another account."""
+    from datalegion_cli import config
+
+    for name, value in (("LEGION_API_KEY", legion), ("DATALEGION_API_KEY", datalegion)):
+        if value:
+            monkeypatch.setenv(name, value)
+        else:
+            monkeypatch.delenv(name, raising=False)
+    if saved:
+        config.save_config({"api_key": saved})
+    assert config.get_api_key() == used
