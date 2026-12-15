@@ -9,7 +9,7 @@ from typing import Annotated
 import typer
 
 from datalegion_cli.async_typer import async_command
-from datalegion_cli.client import APIError, LegionClient
+from datalegion_cli.client import APIError, LegionClient, exit_code
 from datalegion_cli.output import emit_error, emit_json
 
 app = typer.Typer(name="utility", help="Data cleaning, hashing, validation, and issue reporting.")
@@ -47,7 +47,7 @@ async def clean(
         emit_json(result)
     except APIError as e:
         emit_error(e.message, code=e.error, details=e.details, as_json=True)
-        raise typer.Exit(1) from e
+        raise typer.Exit(exit_code(e)) from e
     finally:
         await client.close()
 
@@ -68,7 +68,7 @@ async def hash_email(
         emit_json(result)
     except APIError as e:
         emit_error(e.message, code=e.error, details=e.details, as_json=True)
-        raise typer.Exit(1) from e
+        raise typer.Exit(exit_code(e)) from e
     finally:
         await client.close()
 
@@ -117,7 +117,7 @@ async def validate(
         emit_json(result)
     except APIError as e:
         emit_error(e.message, code=e.error, details=e.details, as_json=True)
-        raise typer.Exit(1) from e
+        raise typer.Exit(exit_code(e)) from e
     finally:
         await client.close()
 
@@ -183,6 +183,6 @@ async def report(
         emit_json(result)
     except APIError as e:
         emit_error(e.message, code=e.error, details=e.details, as_json=True)
-        raise typer.Exit(1) from e
+        raise typer.Exit(exit_code(e)) from e
     finally:
         await client.close()

@@ -150,7 +150,8 @@ class TestPersonEnrich:
         _mock_config(monkeypatch)
         with _mock_client_request({"error": "unauthorized", "message": "Bad key"}, status_code=401):
             result = runner.invoke(app, ["person", "enrich", "--email", "x@x.com"])
-        assert result.exit_code == 1
+        # A rejected key: the sign-in exit code
+        assert result.exit_code == 3
 
 
 class TestPersonSearch:

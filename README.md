@@ -94,6 +94,9 @@ datalegion-cli config set api_base_url https://api.datalegion.ai
 # Set install method for auto-update (brew, github, git, or pip)
 datalegion-cli config set install_method brew
 
+# Try again after a 429, a 503 or a refused connection (off unless set)
+datalegion-cli config set retries 2
+
 # View all config
 datalegion-cli config list
 
@@ -277,6 +280,10 @@ datalegion-cli --quiet person enrich --email john@example.com
 datalegion-cli person enrich --email bad 2>/dev/null
 # {"ok": false, "error": "bad_request", "message": "..."}
 ```
+
+Exit codes: `0` success; `1` no match and any other error; `2` a wrong command or option; `3` no API key, or one the API rejects; `4` out of credits; `5` a rate limit.
+
+The CLI doesn't retry unless you set `retries` (`datalegion-cli config set retries 2`, or `LEGION_RETRIES=2`): it then tries again after a 429 or a 503, or a connection the API refused, none of which spends credits, waiting as `Retry-After` asks (else 1, then 2 seconds), never more than 60 seconds or past the request's timeout. A 500, 502, 504 or a timeout is never tried again, since it may have been charged.
 
 ## Sandbox
 
