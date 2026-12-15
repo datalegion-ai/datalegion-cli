@@ -14,6 +14,8 @@ from datalegion_cli.client import LegionClient
 def tmp_config_dir(tmp_path, monkeypatch):
     """Point config to a temp directory so tests don't touch ~/.datalegion."""
     monkeypatch.setenv("LEGION_CONFIG_DIR", str(tmp_path))
+    # CI sets the SDKs' variable for its live tests; the CLI reads it last, after the saved key
+    monkeypatch.delenv("DATALEGION_API_KEY", raising=False)
     # Re-import to pick up the new env
     import datalegion_cli.config as cfg_mod
 

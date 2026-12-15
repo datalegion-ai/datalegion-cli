@@ -1,4 +1,9 @@
-"""Configuration management — stores API key encrypted in ~/.datalegion/."""
+"""Configuration management — stores API key encrypted in ~/.datalegion/.
+
+The key is sealed with a random secret kept beside the config, owner-only, so it survives a
+renamed computer. For one release it is also written the old way, with a secret derived from the
+computer's name and user, so an older copy of the CLI stays signed in.
+"""
 
 from __future__ import annotations
 
@@ -8,6 +13,7 @@ import hashlib
 import os
 import platform
 import sys
+import tempfile
 import tomllib
 from pathlib import Path
 
@@ -29,6 +35,8 @@ _DEFAULTS: dict[str, object] = {
 }
 
 _ENCRYPTED_FIELDS = {"api_key"}
+# The key sealed with the random secret; read first, never shown
+_SEALED = "api_key_sealed"
 
 
 def _derive_key() -> bytes:
@@ -48,16 +56,73 @@ def _get_fernet() -> Fernet:
     return Fernet(_derive_key())
 
 
+def _secret_file() -> Path:
+    return CONFIG_DIR / "secret"
+
+
+def _read_secret() -> Fernet | None:
+    """The random secret beside the config; None when missing, empty or damaged."""
+    try:
+        return Fernet(_secret_file().read_bytes().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def _secret_fernet(*, create: bool) -> Fernet | None:
+    """The random secret beside the config, made owner-only when ``create`` and none is usable.
+
+    Written whole to a file of its own, then linked into place, so another CLI saving at the
+    same moment reads either no secret or a complete one; the one linked first wins.
+    """
+    fernet = _read_secret()
+    if fernet or not create:
+        return fernet
+    _ensure_dir()
+    path = _secret_file()
+    fd, temp = tempfile.mkstemp(dir=CONFIG_DIR, prefix=".secret-")  # owner-only
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(Fernet.generate_key())
+        try:
+            os.link(temp, path)
+        except OSError:
+            # Another CLI linked its secret first; or the one there is damaged (a key sealed with
+            # it can't be read anyway); or the folder has no hard links (exFAT, some network and
+            # synced drives). Only a secret that can't be read is replaced
+            if _read_secret() is None:
+                os.replace(temp, path)
+    finally:
+        Path(temp).unlink(missing_ok=True)
+    return _read_secret()
+
+
+def _seal(value: str) -> str | None:
+    """Encrypt with the random secret, which no rename of the computer changes; None if unmade."""
+    fernet = _secret_fernet(create=True)
+    return fernet.encrypt(value.encode()).decode() if fernet else None
+
+
+def _unseal(token: str) -> str:
+    """Decrypt a sealed value; empty when there is no secret or the token is not its."""
+    fernet = _read_secret()
+    try:
+        return fernet.decrypt(token.encode()).decode() if fernet else ""
+    except InvalidToken:
+        return ""
+
+
 def _encrypt(value: str) -> str:
     """Encrypt a plaintext value, returning a base64 token string."""
     return _get_fernet().encrypt(value.encode()).decode()
 
 
-def _decrypt(token: str) -> str:
+def _decrypt(token: str, *, quiet: bool = False) -> str:
     """Decrypt a token back to plaintext. Returns empty string on failure."""
     try:
         return _get_fernet().decrypt(token.encode()).decode()
     except (InvalidToken, Exception) as exc:
+        if quiet:
+            return ""
         logger.warning(
             "Failed to decrypt config value (re-set it with `datalegion-cli config set`): {}",
             exc,
@@ -75,28 +140,64 @@ def load_config() -> dict[str, object]:
     if CONFIG_FILE.exists():
         with CONFIG_FILE.open("rb") as f:
             raw = tomllib.load(f)
-        for field in _ENCRYPTED_FIELDS:
-            if raw.get(field):
-                raw[field] = _decrypt(str(raw[field]))
-        cfg.update(raw)
-    # Environment overrides, not encrypted
-    if env_key := os.environ.get("LEGION_API_KEY"):
-        cfg["api_key"] = env_key
-    if env_url := os.environ.get("LEGION_API_URL"):
-        cfg["api_base_url"] = env_url
-    if env_retries := os.environ.get("LEGION_RETRIES"):
-        cfg["retries"] = env_retries
-    if env_sandbox := os.environ.get("LEGION_SANDBOX"):
-        cfg["sandbox"] = env_sandbox.strip().lower() in ("1", "true", "yes")
+        cfg.update(_from_disk(raw))
+    cfg.update(_from_environment())
     return cfg
 
 
-def save_config(cfg: dict[str, object]) -> None:
-    """Persist config to disk, encrypting sensitive fields."""
+def _from_disk(raw: dict[str, object]) -> dict[str, object]:
+    """The saved settings, the key decrypted.
+
+    The old form wins when both read and differ: only an older CLI writes it alone (a new key it
+    saved), and it leaves the sealed copy as it was. The sealed copy is read when the old form
+    can't be, as after the computer is renamed.
+    """
+    sealed = _unseal(str(raw.pop(_SEALED, "") or ""))
+    for field in _ENCRYPTED_FIELDS:
+        if raw.get(field):
+            raw[field] = _decrypt(str(raw[field]), quiet=bool(sealed)) or sealed
+    return raw
+
+
+def _from_environment() -> dict[str, object]:
+    """Settings the environment gives for this run, never saved."""
+    found: dict[str, object] = {}
+    if env_key := os.environ.get("LEGION_API_KEY"):
+        found["api_key"] = env_key
+    if env_url := os.environ.get("LEGION_API_URL"):
+        found["api_base_url"] = env_url
+    if env_retries := os.environ.get("LEGION_RETRIES"):
+        found["retries"] = env_retries
+    if env_sandbox := os.environ.get("LEGION_SANDBOX"):
+        found["sandbox"] = env_sandbox.strip().lower() in ("1", "true", "yes")
+    return found
+
+
+def save_config(cfg: dict[str, object], *, given: frozenset[str] = frozenset()) -> None:
+    """Persist config to disk, encrypting sensitive fields.
+
+    A value the environment gave this run is not saved, unless its name is in ``given``: set on
+    purpose (``config set``), it is saved even when the environment holds the same value.
+    """
     _ensure_dir()
     to_write = dict(cfg)
+    to_write.pop(_SEALED, None)
+    # A value the environment gave this run stays out; the saved one is kept
+    saved: dict[str, object] = {}
+    if CONFIG_FILE.exists():
+        with CONFIG_FILE.open("rb") as f:
+            saved = _from_disk(tomllib.load(f))
+    for name, value in _from_environment().items():
+        if name not in given and to_write.get(name) == value:
+            if name in saved:
+                to_write[name] = saved[name]
+            else:
+                to_write.pop(name, None)
     for field in _ENCRYPTED_FIELDS:
         if to_write.get(field):
+            sealed = _seal(str(to_write[field]))
+            if sealed:
+                to_write[_SEALED] = sealed
             to_write[field] = _encrypt(str(to_write[field]))
     with CONFIG_FILE.open("wb") as f:
         tomli_w.dump(to_write, f)
@@ -104,9 +205,14 @@ def save_config(cfg: dict[str, object]) -> None:
 
 
 def get_api_key() -> str:
-    """Return the configured API key or raise."""
+    """The key to use: ``LEGION_API_KEY``, else the saved key, else ``DATALEGION_API_KEY``.
+
+    The SDKs' variable comes last, so setting it for them never moves the CLI's calls to another
+    account.
+    """
     # Trimmed: a key from a file or a paste with a trailing newline is otherwise refused by httpx.
     key = str(load_config().get("api_key", "")).strip()
+    key = key or os.environ.get("DATALEGION_API_KEY", "").strip()
     if not key:
         sys.stderr.write(
             "No API key configured. Run `datalegion-cli config set api_key <your-key>` "

@@ -93,7 +93,7 @@ async def config(
         val = cfg.get(key)
         if val is None:
             raise typer.BadParameter(f"Unknown key: {key}")
-        emit_json({key: val})
+        emit_json({key: _mask(str(val)) if key in _SECRET_KEYS else val})
         return
 
     if action == "set":
@@ -105,7 +105,7 @@ async def config(
             cfg[key] = False
         else:
             cfg[key] = value
-        save_config(cfg)
+        save_config(cfg, given=frozenset({key}))
         shown = _mask(str(cfg[key])) if key in _SECRET_KEYS else cfg[key]
         logger.info("Set {} = {}", key, shown)
         emit_json({"ok": True, "key": key, "value": shown})
