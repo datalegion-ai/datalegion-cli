@@ -34,7 +34,7 @@ _DEVICE_OK = re.compile(r"^[\w.@:-]+( [\w.@:-]+)*$")
 class LoginError(Exception):
     """Sign-in failed; the message is fit to show the person."""
 
-    def __init__(self, message: str, *, code: str = "login_failed", details: Any = None):
+    def __init__(self, message: str, *, code: str = "login_failed", details: Any = None) -> None:
         """Keep the message, an error code for JSON output, and any details."""
         super().__init__(message)
         self.code = code

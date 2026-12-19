@@ -26,7 +26,7 @@ _LONGEST_WAIT = 60.0
 class APIError(Exception):
     """Raised on non-2xx API responses."""
 
-    def __init__(self, status_code: int, error: str, message: str, details: Any = None):
+    def __init__(self, status_code: int, error: str, message: str, details: Any = None) -> None:
         """Keep the API's status, error code, message and details."""
         self.status_code = status_code
         self.error = error
@@ -102,7 +102,7 @@ class LegionClient:
         base_url: str | None = None,
         api_key: str | None = None,
         timeout: float = 60.0,
-    ):
+    ) -> None:
         """Use the given base URL and key, else the configured ones (``config set``, ``LEGION_*``).
 
         Raises:

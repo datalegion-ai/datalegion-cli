@@ -84,9 +84,14 @@ target-version = "py311"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-extend-select = ["TC"]
+# Every function names its types (datalegion-infra code-standards.md, Python)
+extend-select = ["TC", "ANN"]
+# A plain Any stays allowed at the edges that need it
+extend-ignore = ["ANN401"]
 
 [tool.ruff.lint.extend-per-file-ignores]
+# Tests name types where it helps; fixtures and parametrized cases need not repeat them
+"tests/**" = ["ANN"]
 # An exact copy, held to its source's rules
 "tests/_conventions.py" = ["TC"]
 # The commands' output
