@@ -25,6 +25,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
+        id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -32,13 +33,13 @@ jobs:
       - name: Look for leaked keys, vulnerable packages and unsafe settings
         run: python3 _security.py scan
 
-      # A failed step above still lets these report (one job: each check takes seconds, a job bills a minute)
+      # A failed check above still lets these report (one job: each check takes seconds, a job bills a minute)
       - name: Check workflows and shell scripts
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: python3 _security.py workflows
 
       - name: Check what a workflow could be made to do
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: python3 _security.py audit
         env:
           GH_TOKEN: ${{ github.token }}  # its online checks
