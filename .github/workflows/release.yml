@@ -35,7 +35,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.13.x"
+          version: "0.14.x"
           # No cache in the tag-triggered release workflow: a poisoned cache could reach what it publishes (zizmor cache-poisoning).
           enable-cache: false
 
@@ -76,7 +76,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.13.x"
+          version: "0.14.x"
           # No cache in the tag-triggered release workflow: a poisoned cache could reach what it publishes (zizmor cache-poisoning).
           enable-cache: false
 
@@ -109,7 +109,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.13.x"
+          version: "0.14.x"
           enable-cache: false
 
       - name: Set up Python
@@ -247,7 +247,7 @@ jobs:
     steps:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.13.x"
+          version: "0.14.x"
       - name: Install from PyPI and run it
         env:
           LEGION_API_KEY: ${{ secrets.DATALEGION_API_KEY }}
