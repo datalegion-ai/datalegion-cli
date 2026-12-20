@@ -18,7 +18,7 @@ from datalegion_cli.main import app
 
 API_KEY = os.environ.get("DATALEGION_API_KEY", "").strip()
 
-pytestmark = pytest.mark.skipif(not API_KEY, reason="No DATALEGION_API_KEY set")
+pytestmark = [pytest.mark.live, pytest.mark.skipif(not API_KEY, reason="No DATALEGION_API_KEY set")]
 
 runner = CliRunner()
 

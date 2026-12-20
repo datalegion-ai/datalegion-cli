@@ -21,8 +21,10 @@ select = [
     "S", # security
     "I", "N", "UP", "RUF", "RUF027", "D", "ERA", "T20",
     "C4", "EXE", "FLY", "FURB", "ISC", "PERF", "PIE", "PT", "RET", "SIM",
+    "ANN", # every function names its types
 ]
 ignore = [
+    "ANN401", # a plain Any stays allowed at the edges that need it
     "DTZ007", # a parsed date has no zone to give
     "D202", # a blank line after a docstring is fine
     "E501", # ruff format owns code width
@@ -38,8 +40,9 @@ ignore = [
 ]
 
 [lint.per-file-ignores]
-"**/{tests,test}/**" = ["D", "DTZ", "N803", "PLE2502", "S", "T20"]
-"**/{conftest,test_*}.py" = ["D", "DTZ", "N803", "PLE2502", "S", "T20"]
+# Tests name types where it helps; fixtures and parametrized cases need not repeat them
+"**/{tests,test}/**" = ["ANN", "D", "DTZ", "N803", "PLE2502", "S", "T20"]
+"**/{conftest,test_*,*_test}.py" = ["ANN", "D", "DTZ", "N803", "PLE2502", "S", "T20"]
 # Run by one of us and done: they print, and their addresses and SQL are our own
 "**/{scripts,skills}/**" = ["S310", "S608", "SIM115", "T20"]
 "{_lint,_security,lint}.py" = ["S310", "T20"]

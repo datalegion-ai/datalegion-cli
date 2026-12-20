@@ -1,4 +1,4 @@
-# Vendored from the shared test conventions, v0.4.199. Do not edit: re-copy it; the upgrade sweep diffs it.
+# Vendored from the shared test conventions, v0.4.206. Do not edit: re-copy it; the upgrade sweep diffs it.
 """The conventions every Data Legion repo holds, checked from a repo's tracked files.
 
 1. Every test can fail: it asserts, raises or expects a raise (``pytest.raises``/``warns``, a mock
@@ -19,6 +19,10 @@
 10. Every Python repo lints the same way (``lint_setup_problems``): the shared settings and lint
     runner, no shared rule overridden, and a hook and CI that run every checker.
 11. Every exception says why (``unexplained_exceptions``), on its line or in ``pyproject.toml``.
+12. No test reaches a host beyond this machine: each repo's ``conftest.py`` makes
+    ``refuse_network_beyond_this_machine`` an autouse fixture, and suites run in random order
+    (pytest-randomly), so a test leaning on another's state fails (``suite_setup_problems``, run by
+    ``lint_setup_problems``).
 
 Standard library only, and nothing else from datalegion_shared imports this or is imported here:
 a consumer's standardization caches fingerprint every shared module its code imports, so this
@@ -30,14 +34,20 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import importlib
+import importlib.util
 import io
+import ipaddress
 import json
+import os
 import re
+import socket
 import subprocess
 import tokenize
 import tomllib
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 TEST_FILES = ("*test_*.py", "*_test.py")
 HELPER_FILES = ("*tests/*.py", "*conftest.py")
@@ -104,8 +114,8 @@ JSON_WITH_COMMENTS = re.compile(r"(^|/)(tsconfig[^/]*|jsconfig|devcontainer|\.vs
 
 def _tracked(root: Path, patterns: tuple[str, ...]) -> dict[str, ast.Module]:
     names = subprocess.run(
-        ["git", "ls-files", *patterns], cwd=root, capture_output=True, text=True, check=True
-    ).stdout.split()
+        ["git", "ls-files", "-z", *patterns], cwd=root, capture_output=True, text=True, check=True
+    ).stdout.split("\0")[:-1]
     return {
         name: ast.parse((root / name).read_text(encoding="utf-8")) for name in sorted(set(names))
     }
@@ -492,9 +502,9 @@ def raw_api_keys(root: Path) -> list[str]:
 
 # The exact files a repo carries, by the name it keeps them under
 SHARED_SHA256 = {
-    "ruff-base.toml": "23266547be7bbe03227bb77c14a9ecdcefea777f01bd8a4f0d3329a99ba052c7",
+    "ruff-base.toml": "2b4843e69ee20788dfee4321828df0977cc445a68fb3009b897644a6d93471ba",
     "_lint.py": "1d979baa5512a5f501dfa7afa8e65df1798d9a0bc543e6815540a5d7b9bfd704",
-    "_security.py": "f1c411dbf6050388ddc5b24750b7e99f854d3803b67dbac2add12fc49e118c5c",
+    "_security.py": "9e9d82066f416d15405350286ad81ec3790f1d2109649d63904340630b221e0a",
     "check_workflow_names.py": "4cc5114bbcffb67409ff5ea7468f031e3740b382e7ec26e4afeec38804c33d4a",
 }
 CHECKERS = {"mdformat", "ruff", "ty", "vulture"}
@@ -703,13 +713,15 @@ def lint_setup_problems(root: Path) -> list[str]:
         *project.get("project", {}).get("dependencies", []),
         *(one for group in project.get("dependency-groups", {}).values() for one in group),
     ]
-    packages = {re.split(r"[^\w-]", one)[0] for one in listed if isinstance(one, str)}
-    packages.add(project.get("project", {}).get("name", ""))
+    packages = {_normalized(re.split(r"[^\w.-]", one)[0]) for one in listed if isinstance(one, str)}
+    packages.add(_normalized(project.get("project", {}).get("name", "")))
     # A workspace member's dependencies are installed with the root's
     for member in project.get("tool", {}).get("uv", {}).get("workspace", {}).get("members", []):
         for path in root.glob(f"{member}/pyproject.toml"):
             nested = tomllib.loads(path.read_text(encoding="utf-8")).get("project", {})
-            packages |= {re.split(r"[^\w-]", one)[0] for one in nested.get("dependencies", [])}
+            packages |= {
+                _normalized(re.split(r"[^\w.-]", one)[0]) for one in nested.get("dependencies", [])
+            }
     problems = [
         f"pyproject.toml: {checker} isn't a dev dependency, so lint can't run it"
         for checker in sorted(CHECKERS - packages)
@@ -748,4 +760,250 @@ def lint_setup_problems(root: Path) -> list[str]:
         break
     else:
         problems.append(".github/workflows: no pull request runs lint")
-    return problems + unexplained_exceptions(root)
+    return problems + unexplained_exceptions(root) + suite_setup_problems(root)
+
+
+# TestClient's own host never leaves the process; the integration servers (Postgres, Redis, Azurite,
+# a fake GCS, sshd) listen on loopback
+LOCAL_NAMES = {"localhost", "testserver"}
+GUARD = "refuse_network_beyond_this_machine"
+
+
+class LeftThisMachine(OSError):
+    """A test asked for a host beyond this machine."""
+
+
+def _is_local(host: object) -> bool:
+    name = host.decode() if isinstance(host, bytes) else host
+    if name is None:
+        return True
+    name = str(name).strip("[]").rstrip(".").lower()
+    if name in ("", *LOCAL_NAMES) or name.endswith(".localhost") or name.startswith("/"):
+        return True  # an empty host or a path is a Unix socket on this machine
+    try:
+        address = ipaddress.ip_address(name)
+    except ValueError:
+        return False
+    return address.is_loopback or address.is_unspecified
+
+
+def _refuse(host: object) -> None:
+    if not _is_local(host):
+        raise LeftThisMachine(f"tests reach no host beyond this machine: {host!r}")
+
+
+def _opens_a_stream(sock: socket.socket) -> bool:
+    # A UDP connect only picks a route and sends nothing; a Unix socket is this machine
+    return sock.family in (socket.AF_INET, socket.AF_INET6) and sock.type == socket.SOCK_STREAM
+
+
+def refuse_network_beyond_this_machine(monkeypatch: Any) -> None:  # pytest's, not imported here
+    """Refuse every lookup of, or connection to, a host that is not this machine.
+
+    A local ``.env`` names production. Three guards stop a test that forgets a mock, or wakes a
+    background loop, before a connection opens: a host name at ``socket.getaddrinfo``, which
+    httpx, boto3, redis-py and psycopg look names up through; a literal address at a TCP
+    ``socket.socket.connect``, which asyncio and httpx's async client use; and, where psycopg is
+    installed, a connection string naming a literal address, which libpq opens in C. Clients
+    written in C (DuckDB, pyarrow's S3, deltalake, Spark) are outside a Python guard. Each repo's
+    ``conftest.py`` calls this from an autouse fixture, defined there: a function-scoped fixture
+    runs after session, module and class fixtures and after import, and a thread that outlives its
+    test runs unguarded, so none of those may reach a service.
+    """
+    lookup, connect, connect_ex = (
+        socket.getaddrinfo,
+        socket.socket.connect,
+        socket.socket.connect_ex,
+    )
+
+    def local_only(host: Any, *args: Any, **kwargs: Any) -> Any:
+        _refuse(host)
+        return lookup(host, *args, **kwargs)
+
+    def local_connect(sock: socket.socket, address: Any) -> Any:
+        if _opens_a_stream(sock):
+            _refuse(address[0])
+        return connect(sock, address)
+
+    def local_connect_ex(sock: socket.socket, address: Any) -> Any:
+        if _opens_a_stream(sock):
+            _refuse(address[0])
+        return connect_ex(sock, address)
+
+    monkeypatch.setattr(socket, "getaddrinfo", local_only)
+    monkeypatch.setattr(socket.socket, "connect", local_connect)
+    monkeypatch.setattr(socket.socket, "connect_ex", local_connect_ex)
+    monkeypatch.delenv("PGHOSTADDR", raising=False)
+    # libpq reads PGHOST in C, past every check here
+    if not all(_is_local(one) for one in os.environ.get("PGHOST", "").split(",")):
+        monkeypatch.delenv("PGHOST")
+    if importlib.util.find_spec("psycopg") is None:
+        return
+    psycopg = importlib.import_module("psycopg")
+    to_dict = importlib.import_module("psycopg.conninfo").conninfo_to_dict
+
+    def local_conninfo(real: Any) -> Any:
+        def checked(cls: Any, conninfo: str = "", *args: Any, **kwargs: Any) -> Any:
+            params = {**to_dict(conninfo), **kwargs}
+            # libpq falls back to PGHOST and PGHOSTADDR, which a test may set after the fixture ran
+            for key in ("host", "hostaddr"):
+                given = params.get(key) or os.environ.get(f"PG{key.upper()}")
+                for host in str(given or "").split(","):
+                    _refuse(host)
+            return real.__func__(cls, conninfo, *args, **kwargs)
+
+        return classmethod(checked)
+
+    sync_connect = local_conninfo(psycopg.Connection.connect)
+    monkeypatch.setattr(psycopg.Connection, "connect", sync_connect)
+    # psycopg.connect is bound to the class method when psycopg loads
+    monkeypatch.setattr(psycopg, "connect", sync_connect.__get__(None, psycopg.Connection))
+    monkeypatch.setattr(
+        psycopg.AsyncConnection, "connect", local_conninfo(psycopg.AsyncConnection.connect)
+    )
+
+
+def _autouse_guard(tree: ast.Module) -> bool:
+    """Whether a module holds an autouse fixture that calls the guard."""
+    for fn in _functions(tree):
+        autouse = any(
+            isinstance(one, ast.Call)
+            and any(
+                k.arg == "autouse" and isinstance(k.value, ast.Constant) and k.value.value is True
+                for k in one.keywords
+            )
+            for one in fn.decorator_list
+        )
+        if autouse and GUARD in _called_names(fn):
+            return True
+    return False
+
+
+TEST_NAME = re.compile(r"(test_.*|.*_test)\.py")
+# Each turns random order off
+FIXED_ORDER = re.compile(r"no:randomly|randomly-dont-reorganize|randomly-seed[= ]\S")
+# Loads no conftest, so no guard
+NO_CONFTEST = re.compile(r"--noconftest\b")
+# A folder's own pytest settings outside pyproject.toml make it pytest's rootdir
+OWN_SETTINGS = {
+    "pytest.ini": "",
+    ".pytest.ini": "",
+    "tox.ini": "[pytest]",
+    "setup.cfg": "[tool:pytest]",
+}
+
+
+def _normalized(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _requirements(project: dict) -> set[str]:
+    """Every package a ``pyproject.toml`` names: dependencies, groups and extras, normalized."""
+    meta = project.get("project", {})
+    listed = [
+        *meta.get("dependencies", []),
+        *(one for group in project.get("dependency-groups", {}).values() for one in group),
+        *(one for extra in meta.get("optional-dependencies", {}).values() for one in extra),
+    ]
+    return {_normalized(re.split(r"[^\w.-]", one)[0]) for one in listed if isinstance(one, str)}
+
+
+def _guarded_folders(root: Path) -> set[Path]:
+    trees = _tracked(root, ("conftest.py", "*/conftest.py"))
+    return {Path(name).parent for name, tree in trees.items() if _autouse_guard(tree)}
+
+
+def suite_setup_problems(root: Path) -> list[str]:
+    """Return what keeps this repo's tests from running alone and in any order.
+
+    Every test file needs a ``conftest.py`` in its folder or one above it, up to its project's
+    folder (pytest reads none beyond), defining an autouse fixture that calls the guard; and its
+    project (the nearest ``pyproject.toml``, with the root's when it is a uv workspace member)
+    installs pytest-randomly, with nothing turning it off.
+    """
+    named = [one for one in _names(root, *TEST_FILES) if TEST_NAME.fullmatch(Path(one).name)]
+    # A script named like a test holds none; a unittest class need not be named Test*
+    tests = [
+        Path(name)
+        for name, tree in (_tracked(root, tuple(named)) if named else {}).items()
+        if any(
+            isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+            and node.name.startswith("test")
+            for node in ast.walk(tree)
+        )
+    ]
+    if not tests:
+        return []
+    projects = {
+        Path(one).parent: tomllib.loads((root / one).read_text(encoding="utf-8"))
+        for one in _names(root, "pyproject.toml", "*/pyproject.toml")
+    }
+    top = projects.get(Path("."), {})
+    members = {
+        folder.relative_to(root)
+        for member in top.get("tool", {}).get("uv", {}).get("workspace", {}).get("members", [])
+        for folder in root.glob(member)
+    }
+    guarded = _guarded_folders(root)
+    unguarded: dict[Path, list[Path]] = {}
+    unordered: set[Path] = set()
+    for test in tests:
+        home = next((one for one in test.parents if one in projects), None)
+        if home is None:
+            continue
+        # pytest's rootdir for a workspace member with no pytest settings of its own is the root's
+        own = projects[home].get("tool", {}).get("pytest") or any(
+            (root / home / name).is_file()
+            and marker in (root / home / name).read_text(encoding="utf-8")
+            for name, marker in OWN_SETTINGS.items()
+        )
+        stop = Path() if home in members and not own and Path() in projects else home
+        reach = test.parents[: test.parents.index(stop) + 1]
+        if not guarded & set(reach):
+            unguarded.setdefault(home, []).append(test.parent)
+        packages = _requirements(projects[home]) | (
+            _requirements(top) if home in members else set()
+        )
+        if "pytest-randomly" not in packages:
+            unordered.add(home)
+    # One line for a folder and everything under it in its project: a guard there covers them all
+    problems = [
+        f"{folder.as_posix()}: no conftest.py at or above it defines an autouse fixture that calls "
+        f"{GUARD}, so its tests can reach production"
+        for found in (set(unguarded[home]) for home in sorted(unguarded))
+        for folder in sorted(found)
+        if not found & set(folder.parents)
+    ]
+    problems += [
+        f"{(home / 'pyproject.toml').as_posix()}: pytest-randomly isn't a dev dependency, so its tests"
+        " run in one order"
+        for home in sorted(unordered)
+    ]
+    for home, project in sorted(projects.items()):
+        pytest = project.get("tool", {}).get("pytest", {})
+        options = [pytest.get("addopts", ""), pytest.get("ini_options", {}).get("addopts", "")]
+        flat = " ".join(" ".join(one) if isinstance(one, list) else str(one) for one in options)
+        if FIXED_ORDER.search(flat):
+            problems.append(
+                f"{(home / 'pyproject.toml').as_posix()}: addopts turns random order off"
+            )
+        if NO_CONFTEST.search(flat):
+            problems.append(f"{(home / 'pyproject.toml').as_posix()}: addopts loads no conftest.py")
+    settings = (
+        "pytest.ini",
+        "*/pytest.ini",
+        ".pytest.ini",
+        "*/.pytest.ini",
+        "tox.ini",
+        "*/tox.ini",
+        "setup.cfg",
+        "*/setup.cfg",
+    )
+    workflows = ("lefthook.yml", ".github/workflows/*.yml", ".github/workflows/*.yaml")
+    for name in _names(root, *settings, *workflows):
+        text = _uncommented(root / name)
+        if FIXED_ORDER.search(text):
+            problems.append(f"{name}: turns random order off")
+        if NO_CONFTEST.search(text):
+            problems.append(f"{name}: loads no conftest.py, so no guard")
+    return problems
