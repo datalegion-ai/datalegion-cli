@@ -19,6 +19,8 @@ uv run pytest                     # Run tests (the live ones need DATALEGION_API
 uv build                          # Build the package
 ```
 
+Tests run in a random order and reach no host beyond your machine (`tests/conftest.py`). A test that calls the real API is marked `live`, which lets it through; without `DATALEGION_API_KEY` it skips.
+
 ## Pull Requests
 
 - Keep changes focused and scoped to a single feature or fix

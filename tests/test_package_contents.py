@@ -65,7 +65,7 @@ def test_sdist_carries_the_license_and_no_git_bound_tests(dist: Path) -> None:
         names = {n.split("/", 1)[1] for n in archive.getnames() if "/" in n}
     assert "LICENSE" in names
     assert "tests/test_conventions.py" not in names
-    assert "tests/_conventions.py" not in names
+    assert "tests/_conventions.py" in names  # conftest.py's network guard
 
 
 def test_sdist_tests_pass_from_the_sdist_alone(dist: Path, tmp_path: Path) -> None:

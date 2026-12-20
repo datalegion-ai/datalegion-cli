@@ -18,7 +18,7 @@ from datalegion_cli.main import app
 
 API_KEY = os.environ.get("DATALEGION_API_KEY", "").strip()
 
-pytestmark = pytest.mark.skipif(not API_KEY, reason="No DATALEGION_API_KEY set")
+pytestmark = [pytest.mark.live, pytest.mark.skipif(not API_KEY, reason="No DATALEGION_API_KEY set")]
 
 runner = CliRunner()
 
@@ -27,7 +27,10 @@ runner = CliRunner()
 def live_key(tmp_config_dir, monkeypatch):
     """Use the live key and a throwaway config for every test here."""
     monkeypatch.setenv("LEGION_API_KEY", API_KEY)
-    monkeypatch.delenv("LEGION_SANDBOX", raising=False)
+    # setenv first, so monkeypatch restores the variable's state: --sandbox sets it in this
+    # process, and a bare delenv would leave that for every later test
+    monkeypatch.setenv("LEGION_SANDBOX", "")
+    monkeypatch.delenv("LEGION_SANDBOX")
 
 
 def run_json(*args: str) -> dict:

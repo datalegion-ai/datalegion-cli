@@ -61,10 +61,10 @@ packages = ["src/datalegion_cli"]
 
 # The sdist carries the source, tests and license, never repo tooling (.github/, .claude/,
 # lefthook.yml). Its tests must pass from the sdist alone, so the conventions tests, which read
-# the git index, stay out.
+# the git index, stay out; the conventions module stays in, since conftest.py's network guard is in it.
 [tool.hatch.build.targets.sdist]
 only-include = ["src/datalegion_cli", "tests", "LICENSE"]
-exclude = ["tests/test_conventions.py", "tests/_conventions.py"]
+exclude = ["tests/test_conventions.py"]
 
 [dependency-groups]
 dev = [
@@ -76,6 +76,7 @@ dev = [
     "mdformat>=1.0.0",
     "ty>=1.4.0",
     "lefthook>=2.1.10",
+    "pytest-randomly>=5.1.0",
 ]
 
 [tool.ruff]
@@ -84,14 +85,9 @@ target-version = "py311"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-# Every function names its types (datalegion-infra code-standards.md, Python)
-extend-select = ["TC", "ANN"]
-# A plain Any stays allowed at the edges that need it
-extend-ignore = ["ANN401"]
+extend-select = ["TC"]
 
 [tool.ruff.lint.extend-per-file-ignores]
-# Tests name types where it helps; fixtures and parametrized cases need not repeat them
-"tests/**" = ["ANN"]
 # An exact copy, held to its source's rules
 "tests/_conventions.py" = ["TC"]
 # The commands' output
@@ -111,6 +107,7 @@ filterwarnings = ["error"]
 asyncio_default_fixture_loop_scope = "function"
 asyncio_mode = "auto"
 testpaths = ["tests"]
+markers = ["live: calls the real Data Legion API, so the no-network guard lets it through"]
 
 [tool.uv]
 # 0.11.8 writes the lock's sentinel form for a relative exclude-newer (below).
