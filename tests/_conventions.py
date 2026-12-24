@@ -1,4 +1,4 @@
-# Vendored from the shared test conventions, v0.4.206. Do not edit: re-copy it; the upgrade sweep diffs it.
+# Vendored from the shared test conventions, v0.4.212. Do not edit: re-copy it; the upgrade sweep diffs it.
 """The conventions every Data Legion repo holds, checked from a repo's tracked files.
 
 1. Every test can fail: it asserts, raises or expects a raise (``pytest.raises``/``warns``, a mock
@@ -460,14 +460,21 @@ def unexplained_exceptions(root: Path) -> list[str]:
     problems = []
     for name in _names(root, "*.py"):
         text = (root / name).read_text(encoding="utf-8")
-        if not (EXCEPTION.search(text) or OTHER_EXCEPTION.search(text)):
+        if not any(one.search(text) for one in (EXCEPTION, OTHER_EXCEPTION, PYLINT)):
             continue
         for token in tokenize.generate_tokens(io.StringIO(text).readline):
             if token.type != tokenize.COMMENT:
                 continue
             at = f"{name}:{token.start[0]}"
             comment = NO_REASON.sub("", token.string)
-            if OTHER_EXCEPTION.search(comment):
+            if PYLINT.search(token.string):
+                alone = not token.line[: token.start[1]].strip()
+                if not (alone and SECOND_COPY.fullmatch(token.string)):
+                    problems.append(
+                        f"{at}: only `# pylint: disable=duplicate-code  # <why>`, on its own line,"
+                        " first in the function or file"
+                    )
+            elif OTHER_EXCEPTION.search(comment):
                 problems.append(f"{at}: write `# ty: ignore[<rule>]` and why")
             elif EXCEPTION.search(comment) and not re.search(
                 r"[a-z]{2}", EXCEPTION.sub("", comment)
@@ -503,14 +510,15 @@ def raw_api_keys(root: Path) -> list[str]:
 # The exact files a repo carries, by the name it keeps them under
 SHARED_SHA256 = {
     "ruff-base.toml": "2b4843e69ee20788dfee4321828df0977cc445a68fb3009b897644a6d93471ba",
-    "_lint.py": "1d979baa5512a5f501dfa7afa8e65df1798d9a0bc543e6815540a5d7b9bfd704",
-    "_security.py": "9e9d82066f416d15405350286ad81ec3790f1d2109649d63904340630b221e0a",
+    "_lint.py": "bf71dcd175d70aa9bfcf8a7c7631642b1fbe21076161889deeb413513bd2a5bc",
+    "_security.py": "49943be6926f6cf856bca0d84dcd5a03d48197f4fd9b8f7db32b4f4385bf83f2",
     "check_workflow_names.py": "4cc5114bbcffb67409ff5ea7468f031e3740b382e7ec26e4afeec38804c33d4a",
 }
-CHECKERS = {"mdformat", "ruff", "ty", "vulture"}
-# All a repo may set in [tool.ruff], [tool.ty] and [tool.vulture]: anything else replaces or undoes
-# what the shared settings say
+CHECKERS = {"mdformat", "pylint", "ruff", "ty", "vulture"}
+# All a repo may set in each checker's table: anything else replaces or undoes what the shared
+# settings say
 ALLOWED = {
+    "pylint": set(),
     "ruff": {
         "extend",
         "extend-exclude",
@@ -541,6 +549,10 @@ EXCEPTION = re.compile(
 )
 # ty obeys another checker's comment, which nothing holds to a rule's name or a reason
 OTHER_EXCEPTION = re.compile(r"#\s*(?:type\s*:\s*ignore|(?:pyright|mypy)\s*:)")
+# pylint obeys its name anywhere in a comment. The one exception ends at the next "#", and counts
+# only on its own line: at a function's top for that function, at the file's top for the file
+PYLINT = re.compile(r"\bpylint\s*:")
+SECOND_COPY = re.compile(r"# pylint: disable=duplicate-code  # (?!.*pylint).*[a-z]{2}.*")
 # Another tool's comment, or one named in passing, is no reason
 NO_REASON = re.compile(r"#\s*(?:fmt|isort|nosec|pragma)\b[^#]*|`[^`]*`")
 # A package people install can't ship a `lint` command, so it has scripts/lint.py

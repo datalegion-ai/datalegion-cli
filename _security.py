@@ -23,7 +23,7 @@ from pathlib import Path
 GITHUB = "https://github.com"
 # Where each release is, up to the part that names the machine
 RELEASES = {
-    "osv-scanner": f"{GITHUB}/google/osv-scanner/releases/download/v2.8.0/osv-scanner_",
+    "osv-scanner": f"{GITHUB}/google/osv-scanner/releases/download/v2.8.1/osv-scanner_",
     "trivy": f"{GITHUB}/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_",
     "actionlint": f"{GITHUB}/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_",
     "shellcheck": f"{GITHUB}/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.",
@@ -34,15 +34,15 @@ TOOLS = {
     "osv-scanner": {
         "linux-x86_64": (
             "linux_amd64",
-            "8ef2f8645e489d8801cfa658c6e7baca2a51e8972170a09e80bedd4ccb768494",
+            "57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f",
         ),
         "linux-arm64": (
             "linux_arm64",
-            "ec0fa80a543d7d932b9dbc2e8dab5ccf683a10ca236dde51070509bb04a43f63",
+            "883a9bd165b837e92a745ec87d7a307d663420009f553d1a78415a399a7d63fc",
         ),
         "darwin-arm64": (
             "darwin_arm64",
-            "43dae2cfd45e3ccddeef50218a098a89b35e6f72aad500b94095cea58fad3ee8",
+            "93c32a5854767fe0d99a5065ee082d9d9f62a20499b3dae2d0d7d21e62d84fe5",
         ),
     },
     "trivy": {

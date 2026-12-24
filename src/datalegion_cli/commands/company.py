@@ -9,32 +9,25 @@ from typing import Annotated
 import typer
 
 from datalegion_cli.async_typer import async_command
-from datalegion_cli.client import APIError, LegionClient, exit_code
 from datalegion_cli.commands import (
     CursorOpt,
     EsQueryOpt,
+    FieldsExclude,
+    FieldsInclude,
     FiltersOpt,
+    LimitOpt,
+    MinConfidence,
     QueryArg,
     SqlOpt,
+    TitleOpt,
+    api_call,
     search_inputs,
 )
-from datalegion_cli.output import emit_credits, emit_error, emit_json, emit_search_warning
+from datalegion_cli.output import emit_json
 
 app = typer.Typer(name="company", help="Company Enrichment, Search and Discover.")
 
 
-TitleOpt = Annotated[bool, typer.Option("--titlecase", help="Title-case text fields.")]
-LimitOpt = Annotated[int, typer.Option("--limit", "-l", help="Max results.")]
-FieldsInclude = Annotated[
-    str | None, typer.Option("--fields", help="Comma-separated fields to include.")
-]
-FieldsExclude = Annotated[
-    str | None, typer.Option("--exclude", help="Comma-separated fields to exclude.")
-]
-MinConfidence = Annotated[
-    str | None,
-    typer.Option("--min-confidence", help="Minimum confidence: high, moderate, low."),
-]
 RequiredFields = Annotated[
     str | None,
     typer.Option(
@@ -94,16 +87,8 @@ async def enrich(
             include_fields=include_fields,
             exclude_fields=exclude_fields,
         )
-    client = LegionClient()
-    try:
-        result = await client.company_enrich(**payload)
-        emit_json(result)
-        emit_credits(client.last_credits_used, client.last_credits_remaining)
-    except APIError as e:
-        emit_error(e.message, code=e.error, details=e.details, as_json=True)
-        raise typer.Exit(exit_code(e)) from e
-    finally:
-        await client.close()
+    async with api_call(paid=True) as client:
+        emit_json(await client.company_enrich(**payload))
 
 
 @app.command()
@@ -127,8 +112,7 @@ async def search(
         datalegion-cli company search --es-query '{"term": {"domain": "stripe.com"}}' --limit 100
         datalegion-cli company search --filters '{"industry": "software development", "locations.city": "austin"}' --limit 100 --cursor <next_cursor>
     """
-    client = LegionClient()
-    try:
+    async with api_call(paid=True) as client:
         result = await client.company_search(
             **search_inputs(query, filters, sql, es_query),
             limit=limit,
@@ -138,13 +122,6 @@ async def search(
             exclude_fields=exclude_fields,
         )
         emit_json(result)
-        emit_credits(client.last_credits_used, client.last_credits_remaining)
-        emit_search_warning(client.last_search_warning)
-    except APIError as e:
-        emit_error(e.message, code=e.error, details=e.details, as_json=True)
-        raise typer.Exit(exit_code(e)) from e
-    finally:
-        await client.close()
 
 
 @app.command()
@@ -164,15 +141,9 @@ async def count(
         datalegion-cli company count --filters '{"industry": "software development", "locations.city": "austin"}'
         datalegion-cli company count "SELECT * FROM companies WHERE industry ILIKE '%software%' AND size IN ('51-200', '201-500')"
     """
-    client = LegionClient()
-    try:
-        result = await client.company_count(**search_inputs(query, filters, sql, es_query))
-        emit_json(result)
-    except APIError as e:
-        emit_error(e.message, code=e.error, details=e.details, as_json=True)
-        raise typer.Exit(exit_code(e)) from e
-    finally:
-        await client.close()
+    # pylint: disable=duplicate-code  # Typer reads the options from each command's own signature
+    async with api_call() as client:
+        emit_json(await client.company_count(**search_inputs(query, filters, sql, es_query)))
 
 
 @app.command()
@@ -191,8 +162,7 @@ async def discover(
 
         datalegion-cli company discover "banks in Ohio" --limit 100 --cursor <next_cursor>
     """
-    client = LegionClient()
-    try:
+    async with api_call(paid=True) as client:
         result = await client.company_discover(
             query=query,
             limit=limit,
@@ -202,10 +172,3 @@ async def discover(
             exclude_fields=exclude_fields,
         )
         emit_json(result)
-        emit_credits(client.last_credits_used, client.last_credits_remaining)
-        emit_search_warning(client.last_search_warning)
-    except APIError as e:
-        emit_error(e.message, code=e.error, details=e.details, as_json=True)
-        raise typer.Exit(exit_code(e)) from e
-    finally:
-        await client.close()

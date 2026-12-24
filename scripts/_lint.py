@@ -17,6 +17,31 @@ _IGNORED_MARKDOWN_DIRS = frozenset(
 )
 
 
+# Eight lines or more that match in two files, whatever their comments: pylint reports more than
+# the number it is given. The settings come from pyproject.toml only, which the convention tests
+# read: pylint would take a pylintrc over it.
+_SECOND_COPIES = (
+    "--rcfile=pyproject.toml",
+    "--disable=all",
+    "--enable=duplicate-code",
+    "--min-similarity-lines=7",
+    "--score=n",
+)
+
+
+def _compared(packages: Iterable[str]) -> list[str]:
+    """Return the packages' Python files, tests apart.
+
+    Each by name: given a folder, pylint skips every one inside it that has no ``__init__.py``.
+    """
+    return [
+        str(path)
+        for package in packages
+        for path in (sorted(Path(package).rglob("*.py")) or [Path(package)])
+        if "tests" not in path.parts and not path.name.startswith(("test_", "conftest"))
+    ]
+
+
 @dataclass(frozen=True)
 class Step:
     """One extra check a repo runs after ruff (``fatal=False`` reports it as a warning)."""
@@ -65,12 +90,12 @@ def run_lint(
     extra_steps: Iterable[Step] = (),
     markdown_ignored: Iterable[str] = (),
 ) -> int:
-    """Run ruff format and check, vulture, ty, extra steps, then mdformat; any finding fails.
+    """Run ruff, vulture, pylint (second copies), ty, extra steps and mdformat; any finding fails.
 
     ty runs where ``pyproject.toml`` sets it up (``[tool.ty]``).
 
     Args:
-        packages: The source directories vulture reads, e.g. ``"src/"``.
+        packages: The source directories vulture and pylint read, e.g. ``"src/"``.
         vulture_whitelist: Pass the repo's ``vulture_whitelist.py`` to vulture.
         extra_steps: Repo-specific checks run after those.
         markdown_ignored: Directory names mdformat must not touch, beyond the defaults.
@@ -93,6 +118,12 @@ def run_lint(
     if not run_command(
         ["uv", "run", "vulture", *packages, *whitelist, "--min-confidence", "80"],
         "Checking for dead code with vulture",
+    ):
+        return 1
+
+    if not run_command(
+        ["uv", "run", "pylint", *_SECOND_COPIES, *_compared(packages)],
+        "Looking for second copies with pylint",
     ):
         return 1
 

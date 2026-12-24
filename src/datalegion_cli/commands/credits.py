@@ -7,8 +7,8 @@ from typing import Annotated
 import typer
 
 from datalegion_cli.async_typer import async_command
-from datalegion_cli.client import APIError, LegionClient, exit_code
-from datalegion_cli.output import emit_error, emit_json
+from datalegion_cli.commands import api_call
+from datalegion_cli.output import emit_json
 
 app = typer.Typer(name="credits", help="Credit balance and usage tracking.")
 
@@ -21,15 +21,8 @@ async def balance() -> None:
     Examples:
         datalegion-cli credits balance
     """
-    client = LegionClient()
-    try:
-        result = await client.credits_balance()
-        emit_json(result)
-    except APIError as e:
-        emit_error(e.message, code=e.error, details=e.details, as_json=True)
-        raise typer.Exit(exit_code(e)) from e
-    finally:
-        await client.close()
+    async with api_call() as client:
+        emit_json(await client.credits_balance())
 
 
 @app.command("usage")
@@ -46,12 +39,5 @@ async def usage(
         datalegion-cli credits usage
         datalegion-cli credits usage --from 2026-01-01 --to 2026-03-01
     """
-    client = LegionClient()
-    try:
-        result = await client.credits_usage(start_date=start_date, end_date=end_date)
-        emit_json(result)
-    except APIError as e:
-        emit_error(e.message, code=e.error, details=e.details, as_json=True)
-        raise typer.Exit(exit_code(e)) from e
-    finally:
-        await client.close()
+    async with api_call() as client:
+        emit_json(await client.credits_usage(start_date=start_date, end_date=end_date))
