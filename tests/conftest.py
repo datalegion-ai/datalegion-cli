@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
 
 from datalegion_cli.client import LegionClient
 from tests._conventions import refuse_network_beyond_this_machine
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 @pytest.fixture(autouse=True)
@@ -18,17 +21,22 @@ def _no_network(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch)
         refuse_network_beyond_this_machine(monkeypatch)
 
 
+@pytest.fixture(autouse=True)
+def _no_saved_settings(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Each test but a live one has its own settings, never this machine's or another test's."""
+    if request.node.get_closest_marker("live") is None:
+        monkeypatch.setattr("datalegion_cli.config.CONFIG_DIR", tmp_path)
+        monkeypatch.setattr("datalegion_cli.config.CONFIG_FILE", tmp_path / "config.toml")
+
+
 @pytest.fixture
 def tmp_config_dir(tmp_path, monkeypatch):
-    """Point config to a temp directory so tests don't touch ~/.datalegion."""
+    """Return this test's own settings folder, which subprocesses use too."""
     monkeypatch.setenv("LEGION_CONFIG_DIR", str(tmp_path))
     # CI sets the SDKs' variable for its live tests; the CLI reads it last, after the saved key
     monkeypatch.delenv("DATALEGION_API_KEY", raising=False)
-    # Re-import to pick up the new env
-    import datalegion_cli.config as cfg_mod
-
-    cfg_mod.CONFIG_DIR = tmp_path
-    cfg_mod.CONFIG_FILE = tmp_path / "config.toml"
     return tmp_path
 
 
