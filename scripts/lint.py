@@ -7,7 +7,11 @@ from _lint import run_lint
 
 def main() -> int:
     """Run the shared checks."""
-    return run_lint("src/", vulture_whitelist=False)
+    return run_lint(
+        "src/",
+        vulture_whitelist=False,
+        markdown_ignored=["CHANGELOG.md"],  # release-please writes it
+    )
 
 
 if __name__ == "__main__":
