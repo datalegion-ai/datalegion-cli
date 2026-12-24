@@ -3,9 +3,16 @@
 from __future__ import annotations
 
 import json
-from typing import Annotated, Any
+from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING, Annotated, Any
 
 import typer
+
+from datalegion_cli.client import APIError, LegionClient, exit_code
+from datalegion_cli.output import emit_credits, emit_error, emit_search_warning
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
 
 CursorOpt = Annotated[
     str | None,
@@ -14,8 +21,18 @@ CursorOpt = Annotated[
         help="The previous page's next_cursor, with the same query, for the next page.",
     ),
 ]
-
-
+TitleOpt = Annotated[bool, typer.Option("--titlecase", help="Title-case text fields in response.")]
+LimitOpt = Annotated[int, typer.Option("--limit", "-l", help="Max results to return.")]
+FieldsInclude = Annotated[
+    str | None, typer.Option("--fields", help="Comma-separated fields to include.")
+]
+FieldsExclude = Annotated[
+    str | None, typer.Option("--exclude", help="Comma-separated fields to exclude.")
+]
+MinConfidence = Annotated[
+    str | None,
+    typer.Option("--min-confidence", help="Minimum confidence: high, moderate, low."),
+]
 QueryArg = Annotated[
     str | None,
     typer.Argument(
@@ -77,3 +94,19 @@ def search_inputs(
     if query.lstrip().startswith("{"):
         return {"es_query": _json_object(query, "The query")}
     return {"sql": query}
+
+
+@asynccontextmanager
+async def api_call(*, paid: bool = False) -> AsyncGenerator[LegionClient]:
+    """One command's client: prints an API error, shows what a paid call cost, always closes."""
+    client = LegionClient()
+    try:
+        yield client
+        if paid:
+            emit_credits(client.last_credits_used, client.last_credits_remaining)
+            emit_search_warning(client.last_search_warning)
+    except APIError as e:
+        emit_error(e.message, code=e.error, details=e.details, as_json=True)
+        raise typer.Exit(exit_code(e)) from e
+    finally:
+        await client.close()

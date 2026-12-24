@@ -9,8 +9,8 @@ from typing import Annotated
 import typer
 
 from datalegion_cli.async_typer import async_command
-from datalegion_cli.client import APIError, LegionClient, exit_code
-from datalegion_cli.output import emit_error, emit_json
+from datalegion_cli.commands import api_call
+from datalegion_cli.output import emit_json
 
 app = typer.Typer(name="utility", help="Data cleaning, hashing, validation, and issue reporting.")
 
@@ -41,15 +41,8 @@ async def clean(
     else:
         raise typer.BadParameter("Provide fields as argument or use --stdin.")
 
-    client = LegionClient()
-    try:
-        result = await client.utility_clean(fields=data, default_region=default_region)
-        emit_json(result)
-    except APIError as e:
-        emit_error(e.message, code=e.error, details=e.details, as_json=True)
-        raise typer.Exit(exit_code(e)) from e
-    finally:
-        await client.close()
+    async with api_call() as client:
+        emit_json(await client.utility_clean(fields=data, default_region=default_region))
 
 
 @app.command("hash")
@@ -62,15 +55,8 @@ async def hash_email(
     Examples:
         datalegion-cli utility hash john@example.com
     """
-    client = LegionClient()
-    try:
-        result = await client.utility_hash(email)
-        emit_json(result)
-    except APIError as e:
-        emit_error(e.message, code=e.error, details=e.details, as_json=True)
-        raise typer.Exit(exit_code(e)) from e
-    finally:
-        await client.close()
+    async with api_call() as client:
+        emit_json(await client.utility_hash(email))
 
 
 @app.command()
@@ -111,15 +97,8 @@ async def validate(
             ticker_symbol=ticker_symbol,
         )
 
-    client = LegionClient()
-    try:
-        result = await client.utility_validate(**kwargs)
-        emit_json(result)
-    except APIError as e:
-        emit_error(e.message, code=e.error, details=e.details, as_json=True)
-        raise typer.Exit(exit_code(e)) from e
-    finally:
-        await client.close()
+    async with api_call() as client:
+        emit_json(await client.utility_validate(**kwargs))
 
 
 @app.command()
@@ -168,8 +147,7 @@ async def report(
     if kind not in ("person", "company"):
         raise typer.BadParameter("kind must be 'person' or 'company'.")
 
-    client = LegionClient()
-    try:
+    async with api_call() as client:
         result = await client.utility_report(
             kind,
             legion_id=legion_id,
@@ -181,11 +159,6 @@ async def report(
             comment=comment,
         )
         emit_json(result)
-    except APIError as e:
-        emit_error(e.message, code=e.error, details=e.details, as_json=True)
-        raise typer.Exit(exit_code(e)) from e
-    finally:
-        await client.close()
 
 
 @app.command("report-status")
@@ -200,11 +173,5 @@ async def report_status(
     Examples:
         datalegion-cli utility report-status 7
     """
-    client = LegionClient()
-    try:
+    async with api_call() as client:
         emit_json(await client.utility_report_status(report_id))
-    except APIError as e:
-        emit_error(e.message, code=e.error, details=e.details, as_json=True)
-        raise typer.Exit(exit_code(e)) from e
-    finally:
-        await client.close()
