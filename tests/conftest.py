@@ -22,13 +22,10 @@ def _no_network(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch)
 
 
 @pytest.fixture(autouse=True)
-def _no_saved_settings(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Each test but a live one has its own settings, never this machine's or another test's."""
-    if request.node.get_closest_marker("live") is None:
-        monkeypatch.setattr("datalegion_cli.config.CONFIG_DIR", tmp_path)
-        monkeypatch.setattr("datalegion_cli.config.CONFIG_FILE", tmp_path / "config.toml")
+def _own_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Each test has its own settings, never this machine's or another test's."""
+    monkeypatch.setattr("datalegion_cli.config.CONFIG_DIR", tmp_path)
+    monkeypatch.setattr("datalegion_cli.config.CONFIG_FILE", tmp_path / "config.toml")
 
 
 @pytest.fixture
