@@ -243,7 +243,7 @@ jobs:
         run: |
           if FOUND=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" 2>&1); then
             gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --verify-tag --target main
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --tag "$GITHUB_REF_NAME" --verify-tag --target main
           elif [ "$FOUND" != "release not found" ]; then
             echo "::error::Could not look up the release: $FOUND"
             exit 1
