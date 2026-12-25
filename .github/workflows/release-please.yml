@@ -1,0 +1,40 @@
+name: Release PR
+
+# Keeps one open pull request with the next version and its changelog, worked out from the merged titles.
+# Merging it tags the release, and release.yml publishes the tag.
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: Release PR
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    environment: release-please
+    steps:
+      # The built-in token's tags and pull requests start no other workflow, so datalegion-engineering's makes them
+      - name: Open or update the release PR
+        id: release
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+
+      # release-please reads a refused tag as one that already exists: the run would pass and nothing would publish
+      - name: Check the tag was made
+        if: steps.release.outputs.release_created == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          TAG: ${{ steps.release.outputs.tag_name }}
+          COMMIT: ${{ steps.release.outputs.sha }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" --silent || {
+            echo "::error::${TAG} was not made, so nothing publishes. An admin pushes it: git tag ${TAG} ${COMMIT} && git push origin ${TAG}"
+            exit 1
+          }
