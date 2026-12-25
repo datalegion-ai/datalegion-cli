@@ -24,11 +24,16 @@ jobs:
           persist-credentials: false
 
       # The release PR bumps the version, and a tag pushed by hand must match it
-      - name: Check the tag matches pyproject.toml
+      - name: Check the tag matches pyproject.toml and the manifest
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           grep -qx "version = \"${VERSION}\"" pyproject.toml || {
             echo "::error::pyproject.toml is not version ${VERSION}; bump it in a PR before tagging"
+            exit 1
+          }
+          # Where the next release PR counts from
+          [ "$(jq -r '."."' .release-please-manifest.json)" = "$VERSION" ] || {
+            echo "::error::.release-please-manifest.json is not version ${VERSION}; bump it in a PR before tagging"
             exit 1
           }
 
@@ -233,11 +238,15 @@ jobs:
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
-        # The release PR's merge left a draft with the changelog; a tag pushed by hand has none
+        # The release PR's merge left a draft with the changelog; a tag pushed by hand has none.
+        # --target main: GitHub refuses to publish a draft whose commit has other workflow files than main's. The tag stays put.
         run: |
-          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if FOUND=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" 2>&1); then
             gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --verify-tag
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --verify-tag --target main
+          elif [ "$FOUND" != "release not found" ]; then
+            echo "::error::Could not look up the release: $FOUND"
+            exit 1
           else
             gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --verify-tag dist/*
           fi

@@ -31,6 +31,20 @@ jobs:
           permission-pull-requests: write
 
       - name: Open or update the release PR
+        id: release
         uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         with:
           token: ${{ steps.token.outputs.token }}
+
+      # release-please reads a refused tag as one that already exists: the run would pass and nothing would publish
+      - name: Check the tag was made
+        if: steps.release.outputs.release_created == 'true'
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          TAG: ${{ steps.release.outputs.tag_name }}
+          COMMIT: ${{ steps.release.outputs.sha }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" --silent || {
+            echo "::error::${TAG} was not made, so nothing publishes. An admin pushes it: git tag ${TAG} ${COMMIT} && git push origin ${TAG}"
+            exit 1
+          }
