@@ -19,28 +19,18 @@ jobs:
     timeout-minutes: 5
     environment: release-please
     steps:
-      # The built-in token's tags and pull requests start no other workflow, so an app's token makes them
-      - name: Get the app's token
-        id: token
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-        with:
-          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          permission-contents: write
-          permission-issues: write
-          permission-pull-requests: write
-
+      # The built-in token's tags and pull requests start no other workflow, so datalegion-engineering's makes them
       - name: Open or update the release PR
         id: release
         uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         with:
-          token: ${{ steps.token.outputs.token }}
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
 
       # release-please reads a refused tag as one that already exists: the run would pass and nothing would publish
       - name: Check the tag was made
         if: steps.release.outputs.release_created == 'true'
         env:
-          GH_TOKEN: ${{ steps.token.outputs.token }}
+          GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
           TAG: ${{ steps.release.outputs.tag_name }}
           COMMIT: ${{ steps.release.outputs.sha }}
         run: |
