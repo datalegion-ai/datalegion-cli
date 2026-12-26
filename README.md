@@ -125,7 +125,7 @@ You can override detection by setting `install_method` in config. For pip instal
 
 ### Person Enrichment
 
-The examples look up Jane Legion, our made-up test person, and `example.datalegion.ai`, our made-up test company. Both are free on every plan, so the calls work with your own key. The [sandbox](#sandbox) answers any address with a sample record.
+The examples look up Jane Legion, our made-up test person, and `datalegion.ai`, our own company. Enriching either is free on every plan, so the calls work with your own key. The [sandbox](#sandbox) answers any address with a sample record.
 
 ```bash
 # By email
@@ -198,7 +198,7 @@ done
 
 ```bash
 # By domain
-datalegion-cli company enrich --domain example.datalegion.ai
+datalegion-cli company enrich --domain datalegion.ai
 
 # By ticker symbol
 datalegion-cli company enrich --ticker AAPL
