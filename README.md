@@ -7,7 +7,7 @@ Look up people and companies by email, phone, name, domain, LinkedIn, or ticker 
 ```bash
 pip install datalegion-cli
 datalegion-cli config set api_key legion_your_key_here
-datalegion-cli --sandbox person enrich --email john@example.com  # a sample record, free
+datalegion-cli person enrich --email jane.legion@datalegion.ai  # our made-up test person, free
 ```
 
 ## Features
@@ -125,29 +125,26 @@ You can override detection by setting `install_method` in config. For pip instal
 
 ### Person Enrichment
 
-The people in these examples are made up, so a live lookup will usually find nobody, and a miss costs nothing. Start in the [sandbox](#sandbox), which answers any address with a sample record and uses no credits, then look up someone you know.
+The examples look up Jane Legion, our made-up test person, and `datalegion.ai`, our own company. Enriching either is free on every plan, so the calls work with your own key. The [sandbox](#sandbox) answers any address with a sample record.
 
 ```bash
-# A sample record, free
-datalegion-cli --sandbox person enrich --email john@example.com
-
 # By email
-datalegion-cli person enrich --email john@example.com
+datalegion-cli person enrich --email jane.legion@datalegion.ai
 
 # By name + company
-datalegion-cli person enrich --name "Jane Smith" --company "Acme Corp" --city "NYC"
+datalegion-cli person enrich --name "Jane Legion" --company "Data Legion"
 
 # By LinkedIn
-datalegion-cli person enrich --social-url "https://linkedin.com/in/johndoe"
+datalegion-cli person enrich --social-url "https://www.linkedin.com/in/jane-legion-linkedin-test"
 
 # By NPI (10-digit National Provider Identifier)
 datalegion-cli person enrich --npi 1234567893
 
 # Minimum confidence
-datalegion-cli person enrich --email john@example.com --min-confidence high
+datalegion-cli person enrich --email jane.legion@datalegion.ai --min-confidence high
 
 # Select specific fields
-datalegion-cli person enrich --email john@example.com --fields "full_name,emails,phones"
+datalegion-cli person enrich --email jane.legion@datalegion.ai --fields "full_name,emails,phones"
 ```
 
 ### Person Search
@@ -201,7 +198,7 @@ done
 
 ```bash
 # By domain
-datalegion-cli company enrich --domain google.com
+datalegion-cli company enrich --domain datalegion.ai
 
 # By ticker symbol
 datalegion-cli company enrich --ticker AAPL
@@ -273,13 +270,13 @@ The CLI is designed to be called by AI agents and scripts. Key patterns:
 
 ```bash
 # All output is JSON to stdout; parse it directly
-datalegion-cli person enrich --email john@example.com | jq '.matches[0].person.full_name'
+datalegion-cli person enrich --email jane.legion@datalegion.ai | jq '.matches[0].person.full_name'
 
 # Pipe JSON payloads via stdin
-echo '{"email":"john@example.com","company":"Acme"}' | datalegion-cli person enrich --stdin
+echo '{"email":"jane.legion@datalegion.ai"}' | datalegion-cli person enrich --stdin
 
 # Suppress logs with --quiet (only JSON on stdout)
-datalegion-cli --quiet person enrich --email john@example.com
+datalegion-cli --quiet person enrich --email jane.legion@datalegion.ai
 
 # Errors are also JSON
 datalegion-cli person enrich --email bad 2>/dev/null
