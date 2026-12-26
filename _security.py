@@ -26,6 +26,7 @@ RELEASES = {
     "osv-scanner": f"{GITHUB}/google/osv-scanner/releases/download/v2.8.1/osv-scanner_",
     "trivy": f"{GITHUB}/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_",
     "actionlint": f"{GITHUB}/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_",
+    "ghalint": f"{GITHUB}/suzuki-shunsuke/ghalint/releases/download/v1.6.0/ghalint_1.6.0_",
     "shellcheck": f"{GITHUB}/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.",
     "zizmor": f"{GITHUB}/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-",
 }
@@ -71,6 +72,20 @@ TOOLS = {
         "darwin-arm64": (
             "darwin_arm64.tar.gz",
             "aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f",
+        ),
+    },
+    "ghalint": {
+        "linux-x86_64": (
+            "linux_amd64.tar.gz",
+            "eda1af79c1a4a31c2de5831cd1333ad582fa6fa72015f8e9c1c4525d550c1d35",
+        ),
+        "linux-arm64": (
+            "linux_arm64.tar.gz",
+            "f9d8e20a75c934d21ee6ab1967eb79fa125237ef5633c6bfd03b27999c6a6cda",
+        ),
+        "darwin-arm64": (
+            "darwin_arm64.tar.gz",
+            "427acb85cb6cdda8828bf46643825b47cb46e6d2d5d3fa4f60b7bdfee194d2c7",
         ),
     },
     "shellcheck": {
@@ -215,6 +230,9 @@ def workflows() -> bool:
     """Check the workflows, the scripts inside them, their names, and every shell script."""
     shellcheck = tool("shellcheck")
     passed = run(tool("actionlint"), "-color", f"-shellcheck={shellcheck}")
+    # Time limits, permissions and secrets on each job
+    passed &= run(tool("ghalint"), "run")
+    passed &= run(tool("ghalint"), "run-action")
     passed &= run(sys.executable, ".github/scripts/check_workflow_names.py")
     scripts = tracked("*.sh")
     return (not scripts or run(shellcheck, "--norc", "--color=always", *scripts)) and passed
