@@ -1,4 +1,4 @@
-# Vendored from the shared test conventions, v0.4.212. Do not edit: re-copy it; the upgrade sweep diffs it.
+# Vendored from the shared test conventions, v0.4.216. Do not edit: re-copy it; the upgrade sweep diffs it.
 """The conventions every Data Legion repo holds, checked from a repo's tracked files.
 
 1. Every test can fail: it asserts, raises or expects a raise (``pytest.raises``/``warns``, a mock
@@ -23,6 +23,8 @@
     ``refuse_network_beyond_this_machine`` an autouse fixture, and suites run in random order
     (pytest-randomly), so a test leaning on another's state fails (``suite_setup_problems``, run by
     ``lint_setup_problems``).
+13. Scripts read alike (``script_problems``, run by ``lint_setup_problems``): one word per option,
+    a name on every database connection, a time limit on every ``urlopen``.
 
 Standard library only, and nothing else from datalegion_shared imports this or is imported here:
 a consumer's standardization caches fingerprint every shared module its code imports, so this
@@ -511,7 +513,7 @@ def raw_api_keys(root: Path) -> list[str]:
 SHARED_SHA256 = {
     "ruff-base.toml": "2b4843e69ee20788dfee4321828df0977cc445a68fb3009b897644a6d93471ba",
     "_lint.py": "bf71dcd175d70aa9bfcf8a7c7631642b1fbe21076161889deeb413513bd2a5bc",
-    "_security.py": "49943be6926f6cf856bca0d84dcd5a03d48197f4fd9b8f7db32b4f4385bf83f2",
+    "_security.py": "4bb9b49cefc1f6209125f74dce3163d58c87190a89f166f398ad3e4f7d40b7fe",
     "check_workflow_names.py": "4cc5114bbcffb67409ff5ea7468f031e3740b382e7ec26e4afeec38804c33d4a",
 }
 CHECKERS = {"mdformat", "pylint", "ruff", "ty", "vulture"}
@@ -772,7 +774,121 @@ def lint_setup_problems(root: Path) -> list[str]:
         break
     else:
         problems.append(".github/workflows: no pull request runs lint")
-    return problems + unexplained_exceptions(root) + suite_setup_problems(root)
+    return (
+        problems + unexplained_exceptions(root) + suite_setup_problems(root) + script_problems(root)
+    )
+
+
+OPTION_WORDS = {
+    **dict.fromkeys(("--out", "--out-dir", "--out-file", "--out-prefix", "--json-out"), "--output"),
+    **dict.fromkeys(("--build", "--build-version", "--version-name"), "--version"),
+}
+# Refused only as a switch: `--commit <sha>` names a commit
+SWITCH_WORDS = dict.fromkeys(("--go", "--commit", "--confirm", "--yes", "--execute"), "--apply")
+ACTS_AT_ONCE = re.compile(r"#[^\n]*acts at once: \w")
+# A `case` branch or a comparison, not a command given the option (`$(aws ... --dry-run)`)
+SHELL_DRY_RUN = re.compile(
+    r"""^\s*(?:["']?-[\w-]+["']?\s*\|\s*)*["']?--dry-run["']?\s*(?:\|[^)]*)?\)|\s==?\s*["']?--dry-run\b"""
+)
+DRIVERS = {"psycopg", "psycopg2", "asyncpg"}
+CONNECTS = re.compile(
+    r"(?:\b(?:psycopg2?|asyncpg)|Connection)\.connect$"
+    r"|(?<!redis\.)(?<!asyncio\.)\b(?:Async|Threaded|Simple)?(?:Null)?ConnectionPool$|create_pool$"
+)
+
+
+def _option_problem(call: ast.Call, source: str) -> str | None:
+    words = [a.value for a in call.args if isinstance(a, ast.Constant) and isinstance(a.value, str)]
+    switch = any(
+        k.arg == "action"
+        and ast.unparse(k.value).endswith(
+            ("'store_true'", "'store_const'", "BooleanOptionalAction")
+        )
+        for k in call.keywords
+    )
+    for word in words:
+        better = OPTION_WORDS.get(word) or (SWITCH_WORDS.get(word) if switch else None)
+        if better:
+            return f"{word} is {better} in every other script"
+        if word == "--dry-run":
+            lines = source.splitlines()[call.lineno - 1 : call.end_lineno]
+            if not ACTS_AT_ONCE.search("\n".join(lines)):
+                return (
+                    "--dry-run means a bare command does the real thing: only preview until --apply,"
+                    " or say why on the option (# acts at once: ...)"
+                )
+    return None
+
+
+def _named_connection(call: ast.Call, named: set[str]) -> bool:
+    text = ast.unparse(call)
+    return "application_name" in text or any(
+        isinstance(node, ast.Name | ast.Attribute) and ast.unparse(node) in named
+        for node in ast.walk(call)
+    )
+
+
+def script_problems(root: Path) -> list[str]:
+    """Return scripts unlike every other repo's, and calls that can't be traced or never end.
+
+    The option words, a preview that has to be asked for, a Postgres connection with no
+    ``application_name`` (the server's own list then shows a reader no one can place), and a
+    ``urlopen`` with no timeout, which waits for good. Tests are left out.
+    """
+    problems = []
+    tests = set(_names(root, *TEST_FILES, *HELPER_FILES))
+    for name, tree in _tracked(root, ("*.py",)).items():
+        if name in tests:
+            continue
+        source = (root / name).read_text(encoding="utf-8")
+        named = {
+            ast.unparse(target)
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Assign | ast.AnnAssign)
+            and node.value
+            and "application_name" in ast.unparse(node.value)
+            for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+        }
+        # A bare name's module and its name there: `from psycopg import connect as c`
+        imported = {
+            alias.asname or alias.name: (str(node.module).split(".")[0], alias.name)
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom)
+            for alias in node.names
+        }
+        for call in (node for node in ast.walk(tree) if isinstance(node, ast.Call)):
+            # `Connection[dict].connect` is `Connection.connect`
+            called = re.sub(r"\[.*\]", "", ast.unparse(call.func))
+            module, there = imported.get(called, ("", ""))
+            connects = module != "redis" and (
+                CONNECTS.search(called) or (module in DRIVERS and there == "connect")
+            )
+            problem = None
+            if called.endswith("add_argument"):
+                problem = _option_problem(call, source)
+            elif connects and not _named_connection(call, named):
+                problem = 'a database connection with no name: fallback_application_name="<repo>:<script>"'
+            elif (
+                re.search(r"(?:^|\.)urlopen$", called)
+                and len(call.args) < 3
+                and not any(
+                    k.arg is None or (k.arg == "timeout" and ast.unparse(k.value) != "None")
+                    for k in call.keywords
+                )
+            ):
+                problem = "urlopen with no timeout waits for good"
+            if problem:
+                problems.append(f"{name}:{call.lineno}: {problem}")
+    problems += [
+        f"{name}:{number}: --dry-run means a bare command does the real thing: only preview until"
+        " --apply, or say why on its line (# acts at once: ...)"
+        for name in _names(root, "*.sh")
+        for number, line in enumerate(
+            (root / name).read_text(encoding="utf-8").splitlines(), start=1
+        )
+        if SHELL_DRY_RUN.search(line) and not ACTS_AT_ONCE.search(line)
+    ]
+    return problems
 
 
 # TestClient's own host never leaves the process; the integration servers (Postgres, Redis, Azurite,
@@ -931,7 +1047,7 @@ def suite_setup_problems(root: Path) -> list[str]:
     Every test file needs a ``conftest.py`` in its folder or one above it, up to its project's
     folder (pytest reads none beyond), defining an autouse fixture that calls the guard; and its
     project (the nearest ``pyproject.toml``, with the root's when it is a uv workspace member)
-    installs pytest-randomly, with nothing turning it off.
+    installs pytest-randomly, with nothing turning it off. Its pytest settings fail on a warning.
     """
     named = [one for one in _names(root, *TEST_FILES) if TEST_NAME.fullmatch(Path(one).name)]
     # A script named like a test holds none; a unittest class need not be named Test*
@@ -959,6 +1075,7 @@ def suite_setup_problems(root: Path) -> list[str]:
     guarded = _guarded_folders(root)
     unguarded: dict[Path, list[Path]] = {}
     unordered: set[Path] = set()
+    ran_from: set[Path] = set()
     for test in tests:
         home = next((one for one in test.parents if one in projects), None)
         if home is None:
@@ -970,6 +1087,7 @@ def suite_setup_problems(root: Path) -> list[str]:
             for name, marker in OWN_SETTINGS.items()
         )
         stop = Path() if home in members and not own and Path() in projects else home
+        ran_from.add(stop)
         reach = test.parents[: test.parents.index(stop) + 1]
         if not guarded & set(reach):
             unguarded.setdefault(home, []).append(test.parent)
@@ -1001,6 +1119,29 @@ def suite_setup_problems(root: Path) -> list[str]:
             )
         if NO_CONFTEST.search(flat):
             problems.append(f"{(home / 'pyproject.toml').as_posix()}: addopts loads no conftest.py")
+        # pytest reads one file of settings: its own ini, else pyproject.toml, else the other two
+        own_file = next(
+            (
+                text
+                for name, marker in OWN_SETTINGS.items()
+                if (name.endswith("pytest.ini") or not pytest)
+                and (root / home / name).is_file()
+                and marker in (text := (root / home / name).read_text(encoding="utf-8"))
+            ),
+            None,
+        )
+        filters = pytest.get("filterwarnings") or pytest.get("ini_options", {}).get(
+            "filterwarnings", []
+        )
+        lines = filters if isinstance(filters, list) else str(filters).splitlines()
+        if own_file is not None:
+            lines = [line.strip().removeprefix("filterwarnings") for line in own_file.splitlines()]
+        fails_on = [line.strip(" =") for line in lines]
+        if home in ran_from and "error" not in fails_on:
+            problems.append(
+                f'{(home / "pyproject.toml").as_posix()}: no "error" in filterwarnings, so a test'
+                " that warns still passes"
+            )
     settings = (
         "pytest.ini",
         "*/pytest.ini",
