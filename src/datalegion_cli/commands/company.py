@@ -65,10 +65,10 @@ async def enrich(
     """Enrich a company by domain, name, LinkedIn, or ticker symbol.
 
     Examples:
-        datalegion-cli company enrich --domain google.com
+        datalegion-cli company enrich --domain example.datalegion.ai
         datalegion-cli company enrich --name "Acme Corp" --industry "Software"
         datalegion-cli company enrich --ticker AAPL --fields "name,industry,size"
-        echo '{"domain":"stripe.com"}' | datalegion-cli company enrich --stdin
+        echo '{"domain":"example.datalegion.ai"}' | datalegion-cli company enrich --stdin
     """
     if stdin:
         payload = json.load(sys.stdin)
